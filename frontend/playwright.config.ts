@@ -2,7 +2,7 @@ import { defineConfig, devices } from '@playwright/test';
 
 export default defineConfig({
   testDir: './e2e',
-  fullyParallel: true,
+  fullyParallel: false,
   forbidOnly: !!process.env.CI,
   retries: 0,
   workers: 1,
@@ -23,14 +23,14 @@ export default defineConfig({
       command: 'npm run dev --workspace=backend',
       url: 'http://localhost:3001/api/scores/leaderboard',
       cwd: '..',
-      reuseExistingServer: !process.env.CI,
+      reuseExistingServer: true,
       timeout: 120 * 1000,
     },
     {
       command: 'npm run dev --workspace=frontend',
       url: 'http://localhost:5173',
       cwd: '..',
-      reuseExistingServer: !process.env.CI,
+      reuseExistingServer: true,
       timeout: 120 * 1000,
     },
   ],

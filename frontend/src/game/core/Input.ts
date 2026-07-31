@@ -10,6 +10,8 @@ export class Input {
   private mouseX = 0;
   private mouseY = 0;
   private mouseDown = false;
+  private reloadLatch = false;
+  private shootLatch = false;
 
   private handleKeyDown: (e: KeyboardEvent) => void;
   private handleKeyUp: (e: KeyboardEvent) => void;
@@ -21,6 +23,7 @@ export class Input {
   constructor(private canvas: HTMLCanvasElement) {
     this.handleKeyDown = (e) => {
       this.keys[e.code] = true;
+      if (e.code === 'KeyR') this.reloadLatch = true;
     };
     this.handleKeyUp = (e) => {
       this.keys[e.code] = false;
@@ -31,7 +34,10 @@ export class Input {
       this.mouseY = e.clientY - rect.top;
     };
     this.handleMouseDown = (e) => {
-      if (e.button === 0) this.mouseDown = true;
+      if (e.button === 0) {
+        this.mouseDown = true;
+        this.shootLatch = true;
+      }
     };
     this.handleMouseUp = (e) => {
       if (e.button === 0) this.mouseDown = false;
@@ -40,18 +46,18 @@ export class Input {
 
     window.addEventListener('keydown', this.handleKeyDown);
     window.addEventListener('keyup', this.handleKeyUp);
-    canvas.addEventListener('mousemove', this.handleMouseMove);
-    canvas.addEventListener('mousedown', this.handleMouseDown);
-    canvas.addEventListener('mouseup', this.handleMouseUp);
+    window.addEventListener('mousemove', this.handleMouseMove);
+    window.addEventListener('mousedown', this.handleMouseDown);
+    window.addEventListener('mouseup', this.handleMouseUp);
     canvas.addEventListener('contextmenu', this.handleContextMenu);
   }
 
   public destroy(): void {
     window.removeEventListener('keydown', this.handleKeyDown);
     window.removeEventListener('keyup', this.handleKeyUp);
-    this.canvas.removeEventListener('mousemove', this.handleMouseMove);
-    this.canvas.removeEventListener('mousedown', this.handleMouseDown);
-    this.canvas.removeEventListener('mouseup', this.handleMouseUp);
+    window.removeEventListener('mousemove', this.handleMouseMove);
+    window.removeEventListener('mousedown', this.handleMouseDown);
+    window.removeEventListener('mouseup', this.handleMouseUp);
     this.canvas.removeEventListener('contextmenu', this.handleContextMenu);
   }
 
@@ -77,11 +83,15 @@ export class Input {
   }
 
   public isShooting(): boolean {
-    return this.mouseDown;
+    const s = this.mouseDown || this.shootLatch;
+    this.shootLatch = false;
+    return !!s;
   }
 
   public isReloading(): boolean {
-    return this.keys['KeyR'] || false;
+    const r = this.keys['KeyR'] || this.reloadLatch;
+    this.reloadLatch = false;
+    return !!r;
   }
 
   public isPausing(): boolean {

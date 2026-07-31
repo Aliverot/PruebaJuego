@@ -95,21 +95,36 @@ export function GameScreen({
 
     game.init();
 
+    if (typeof window !== 'undefined') {
+      (window as any).__GAME__ = game;
+      (window as any).__TEST_DAMAGE__ = (amount: number) => {
+        if (game.player) {
+          game.player.invincibilityTimer = 0;
+          game.player.applyDamage(amount);
+          if (!game.player.active || game.player.health <= 0) {
+            setScreenState('defeat');
+            game.loop.stop();
+          }
+        }
+      };
+    }
+
     // Poll stats
     let rafId: number;
     const pollStats = () => {
-      if (game && game.player) {
+      const currentGame = gameRef.current;
+      if (currentGame && currentGame.player) {
         setStats({
-          health: Math.round(game.player.health),
-          maxHealth: Math.round(game.player.maxHealth),
-          ammo: game.player.weapon.ammo,
-          maxAmmo: game.player.weapon.maxAmmo,
-          isReloading: game.player.isReloading,
-          score: game.score,
-          level: game.currentLevel,
-          time: Math.floor((Date.now() - game.startTime) / 1000),
-          enemiesKilled: game.enemiesKilled,
-          upgrades: game.appliedUpgrades,
+          health: Math.round(currentGame.player.health),
+          maxHealth: Math.round(currentGame.player.maxHealth),
+          ammo: currentGame.player.weapon.ammo,
+          maxAmmo: currentGame.player.weapon.maxAmmo,
+          isReloading: currentGame.player.isReloading,
+          score: currentGame.score,
+          level: currentGame.currentLevel,
+          time: Math.floor((Date.now() - currentGame.startTime) / 1000),
+          enemiesKilled: currentGame.enemiesKilled,
+          upgrades: currentGame.appliedUpgrades,
         });
       }
       rafId = requestAnimationFrame(pollStats);
@@ -118,6 +133,10 @@ export function GameScreen({
 
     return () => {
       cancelAnimationFrame(rafId);
+      if (typeof window !== 'undefined') {
+        delete (window as any).__GAME__;
+        delete (window as any).__TEST_DAMAGE__;
+      }
       game.destroy();
       gameRef.current = null;
     };
@@ -205,9 +224,48 @@ export function GameScreen({
   }, []);
 
   const handleRetry = useCallback(() => {
-    // Remount by forcing parent to re-render — simplest approach is back to menu
-    onBackToMenu();
-  }, [onBackToMenu]);
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    if (gameRef.current) {
+      gameRef.current.destroy();
+    }
+    const difficultyMap = { easy: 0, normal: 1, hard: 2 };
+    const newSeed = `${seed}-${Date.now()}`;
+    const game = new Game(canvas, newSeed, difficultyMap[difficulty] ?? 1);
+    gameRef.current = game;
+
+    if (typeof window !== 'undefined') {
+      (window as any).__GAME__ = game;
+      (window as any).__TEST_DAMAGE__ = (amount: number) => {
+        if (game.player) {
+          game.player.invincibilityTimer = 0;
+          game.player.applyDamage(amount);
+          if (!game.player.active || game.player.health <= 0) {
+            setScreenState('defeat');
+            game.loop.stop();
+          }
+        }
+      };
+    }
+
+    game.onLevelComplete = (upgrades: UpgradeType[]) => {
+      setPendingUpgrades(upgrades);
+      setScreenState('upgradeSelection');
+      game.loop.stop();
+    };
+    game.onPlayerDeath = () => {
+      setScreenState('defeat');
+      game.loop.stop();
+    };
+    game.onBossDefeated = () => {
+      setScreenState('victory');
+      game.loop.stop();
+    };
+
+    setScreenState('playing');
+    setPendingUpgrades([]);
+    game.init();
+  }, [seed, difficulty]);
 
   const formatTime = (seconds: number) => {
     const m = Math.floor(seconds / 60);
@@ -431,7 +489,7 @@ export function GameScreen({
               {user && (
                 <button className="btn btn-primary" onClick={handleSubmitScore}>SUBMIT SCORE</button>
               )}
-              <button className="btn btn-secondary" onClick={handleRetry}>TRY AGAIN</button>
+              <button id="btn-try-again" className="btn btn-secondary" onClick={handleRetry}>TRY AGAIN</button>
               <button className="btn btn-ghost" onClick={onBackToMenu}>BACK TO MENU</button>
             </div>
           </div>
