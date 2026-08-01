@@ -5,8 +5,13 @@ import fs from 'fs';
 let db: SqlJsDb;
 
 const isTest = process.env.NODE_ENV === 'test';
-const dbDir = path.join(__dirname, '../../data');
-const dbPath = path.join(dbDir, 'sector-omega.db');
+
+export function getDbPath(): string {
+  if (process.env.SECTOR_OMEGA_DB_PATH) {
+    return path.resolve(process.env.SECTOR_OMEGA_DB_PATH);
+  }
+  return path.join(__dirname, '../../data/sector-omega.db');
+}
 
 function initSchema(database: SqlJsDb): void {
   database.run(`
@@ -70,15 +75,18 @@ function initSchema(database: SqlJsDb): void {
 export async function initDb(): Promise<SqlJsDb> {
   const SQL = await initSqlJs();
 
-  if (isTest) {
+  if (isTest && !process.env.SECTOR_OMEGA_DB_PATH) {
     db = new SQL.Database();
   } else {
-    if (!fs.existsSync(dbDir)) {
-      fs.mkdirSync(dbDir, { recursive: true });
+    const targetDbPath = getDbPath();
+    const targetDbDir = path.dirname(targetDbPath);
+
+    if (!fs.existsSync(targetDbDir)) {
+      fs.mkdirSync(targetDbDir, { recursive: true });
     }
 
-    if (fs.existsSync(dbPath)) {
-      const buffer = fs.readFileSync(dbPath);
+    if (fs.existsSync(targetDbPath)) {
+      const buffer = fs.readFileSync(targetDbPath);
       db = new SQL.Database(buffer);
     } else {
       db = new SQL.Database();
@@ -103,10 +111,15 @@ export async function createTestDb(): Promise<SqlJsDb> {
  * Save the database to disk (call periodically or on changes).
  */
 export function saveDb(): void {
-  if (isTest || !db) return;
+  if ((isTest && !process.env.SECTOR_OMEGA_DB_PATH) || !db) return;
+  const targetDbPath = getDbPath();
+  const targetDbDir = path.dirname(targetDbPath);
+  if (!fs.existsSync(targetDbDir)) {
+    fs.mkdirSync(targetDbDir, { recursive: true });
+  }
   const data = db.export();
   const buffer = Buffer.from(data);
-  fs.writeFileSync(dbPath, buffer);
+  fs.writeFileSync(targetDbPath, buffer);
 }
 
 /**
