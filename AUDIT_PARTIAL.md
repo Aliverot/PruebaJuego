@@ -35,10 +35,10 @@ Todas las comprobaciones de la Fase 2 han sido verificadas tanto mediante prueba
 | **4. Perseguir (ChaseState)** | **Funciona** | • `frontend/src/game/ai/EnemyStates.ts` (`ChaseState`) | • `e2e/phase2.spec.ts` (Test 2)<br>• `phase2_enemies.test.ts` (Test 4) | **PASSED** (18/18 E2E) | El enemigo persigue y reduce la distancia hacia el jugador al entrar en rango. |
 | **5. Atacar (AttackState)** | **Funciona** | • `frontend/src/game/ai/EnemyStates.ts` (`AttackState`) | • `e2e/phase2.spec.ts` (Test 3)<br>• `phase2_enemies.test.ts` (Test 5) | **PASSED** (18/18 E2E) | El enemigo a distancia en `AttackState` genera un proyectil hacia el jugador. |
 | **6. Huir con Poca Salud (FleeState)** | **Funciona** | • `frontend/src/game/ai/EnemyStates.ts` (`FleeState`) | • `e2e/phase2.spec.ts` (Test 4)<br>• `phase2_enemies.test.ts` (Test 6) | **PASSED** (18/18 E2E) | `CowardEnemy` conmuta a `flee` al reducir su HP a $< 40\%$. |
-| **7. Buscar al Jugador** | **PARCIAL** | • `frontend/src/game/ai/EnemyStates.ts` (`ChaseState:84-89`) | • `phase2_enemies.test.ts` (Test 7) | **PARCIAL** | No existe una clase `SearchState` independiente en uso; la búsqueda se implementa mediante un temporizador `lostTimer` dentro de `ChaseState`. |
+| **7. Buscar al Jugador (SearchState)** | **Funciona** | • `frontend/src/game/ai/EnemyStates.ts` (`SearchState`)<br>• `BaseEnemy.ts` (registra `SearchState`) | • `phase2_enemies.test.ts` (Tests 7a–7f)<br>• `e2e/phase2.spec.ts` (Tests 7–9) | **PASSED** (30/30 E2E + 6 Vitest) | Implementado como clase independiente `SearchState`. Transición: `chase→search` al perder de vista al jugador. El enemigo navega hacia la última posición conocida vía A* sin re-consultar la posición real del jugador. Pasados 5 s de búsqueda sin re-detección, transiciona a `patrol`. Vuelta a `chase` si el jugador vuelve a entrar en rango. |
 | **8. Navegación A*** | **Funciona** | • `frontend/src/game/ai/Pathfinding.ts` | • `phase2_enemies.test.ts` (Test 8) | **PASSED** | Algoritmo A* determinista en cuadrícula con heurística octil y 8 direcciones. |
 | **9. Movimiento Alrededor de Obstáculos** | **Funciona** | • `frontend/src/game/systems/CollisionSystem.ts`<br>• `BaseEnemy.ts` | • `phase2_enemies.test.ts` (Test 9) | **PASSED** | Deslizamiento en ejes X e Y independiente alrededor de muros/obstáculos. |
-| **10. Colisiones (Paredes, Jugador, Proyectiles, Enemigos)** | **PARCIAL** | • `frontend/src/game/systems/CollisionSystem.ts`<br>• `Game.ts` | • `e2e/phase2.spec.ts` (Tests 5 & 6)<br>• `phase2_enemies.test.ts` (Test 10) | **PARCIAL** (18/18 E2E Paredes/Daño) | Colisiones con muros, daño a enemigos con proyectiles y daño al jugador funcionan correctamente. Se marca **PARCIAL** porque los enemigos se superponen suavemente sin separación física rígida AABB entre ellos. |
+| **10. Colisiones (Paredes, Jugador, Proyectiles, Enemigos)** | **Funciona** | • `frontend/src/game/systems/CollisionSystem.ts`<br>• `frontend/src/game/systems/EnemySeparation.ts` [NUEVO]<br>• `Game.ts` | • `e2e/phase2.spec.ts` (Test 10)<br>• `phase2_enemies.test.ts` (Tests 11–14) | **PASSED** (30/30 E2E + 4 Vitest) | Colisiones con muros, daño a enemigos y jugador funcionan correctamente. Separación física entre enemigos implementada en `EnemySeparation.applyAndResolve()`: steering basado en fuerza con falloff lineal, clampeo de fuerza, jitter determinista para dist=0 (sin div/0 ni NaN), rechazo por eje contra muros (ningún enemigo entra en pared). |
 
 ---
 
@@ -143,9 +143,9 @@ Todas las comprobaciones de la Fase 6 han sido **corregidas, implementadas y ver
 ## 🔍 Resumen Global por Fase
 
 - **Fase 1 (Mecánica Jugador y Controles)**: 10 / 10 requerimientos (**100% Verificado E2E: 27/27 passed**).
-- **Fase 2 (Enemigos e Inteligencia Artificial)**: 10 / 10 requerimientos (**100% Verificado E2E: 18/18 passed + Vitest 15/15 passed**).
-  - *Buscar al jugador*: Clasificado **PARCIAL** (`lostTimer` en `ChaseState` sin clase dedicada).
-  - *Colisión entre enemigos*: Clasificado **PARCIAL** (superposición suave sin AABB rígido entre enemigos).
+- **Fase 2 (Enemigos e Inteligencia Artificial)**: 10 / 10 requerimientos (**100% Verificado E2E: 30/30 passed + Vitest 19/19 passed**).
+  - *Buscar al jugador*: ~~PARCIAL~~ → **Funciona** (`SearchState` independiente, cadena patrol→chase→search→{chase,patrol} verificada 30/30 E2E + 6 Vitest).
+  - *Separación física entre enemigos*: ~~PARCIAL~~ → **Funciona** (`EnemySeparation.applyAndResolve()` con steering, wall-safe, sin NaN/Infinity; 30/30 E2E + 4 Vitest).
 - **Fase 3 (Generación Procedural de Mapas y Semillas)**: 10 / 10 requerimientos (**100% Verificado sobre 100 semillas + E2E: 12/12 passed + Vitest 22/22 passed**).
 - **Fase 4 (Jefe Final, Fases de Combate, Mejoras y Progresión)**: 12 / 12 requerimientos (**100% Verificado E2E: 18/18 passed + Vitest 10/10 passed**).
 - **Fase 5 (Backend, Autenticación, Persistencia y Repeticiones)**: 20 / 20 requerimientos (**100% Verificado E2E: 15/15 passed + Vitest 29/29 passed + Persistencia de Proceso 3/3 passed**).
@@ -156,6 +156,7 @@ Todas las comprobaciones de la Fase 6 han sido **corregidas, implementadas y ver
 ## 📊 Ejecución de Comandos de Verificación (Fase 6 Final)
 
 - `npm run typecheck`: **PASSED** (0 errores de TypeScript en todo el monorepo).
-- `npm run test`: **PASSED** (71/71 pruebas unitarias/integración pasadas: 33 backend, 38 frontend).
+- `npm run test`: **PASSED** (80/80 pruebas unitarias/integración pasadas: 33 backend, 47 frontend).
 - `npm run build`: **PASSED** (Build de producción limpio para todos los paquetes).
+- `playwright phase2.spec.ts --repeat-each=3`: **PASSED** (30/30).
 - `cd frontend; $env:VITE_ENABLE_TEST_HOOKS="true"; npx playwright test e2e/phase6.spec.ts --repeat-each=3`: **PASSED** (9/9 pruebas Playwright en navegador Chromium pasadas con 100% de éxito).

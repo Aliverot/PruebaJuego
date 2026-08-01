@@ -1,10 +1,11 @@
 import { Entity } from '../Entity';
 import { StateMachine } from '../../ai/StateMachine';
-import { PatrolState, ChaseState, AttackState, FleeState } from '../../ai/EnemyStates';
+import { PatrolState, ChaseState, AttackState, FleeState, SearchState } from '../../ai/EnemyStates';
 import { TileMap } from '../../map/TileMap';
 import { Player } from '../Player';
 import { Projectile } from '../Projectile';
 import { CollisionSystem } from '../../systems/CollisionSystem';
+import { EnemySeparation } from '../../systems/EnemySeparation';
 
 export class BaseEnemy extends Entity {
   public stateMachine: StateMachine;
@@ -30,12 +31,17 @@ export class BaseEnemy extends Entity {
     this.stateMachine.addState(new ChaseState());
     this.stateMachine.addState(new AttackState());
     this.stateMachine.addState(new FleeState());
+    this.stateMachine.addState(new SearchState());
   }
 
   public updateEnemy(dt: number, player: Player, tileMap: TileMap, enemies: BaseEnemy[]): void {
+    // Apply steering separation before state-machine movement so the two
+    // forces don't fight each other in the same frame.
+    EnemySeparation.applyAndResolve(enemies, tileMap, dt);
+
     this.stateMachine.update(dt, { enemy: this, player, tileMap, enemies });
     
-    // Apply velocity with wall collision
+    // Apply velocity with wall collision (axis-separated)
     const newX = this.x + this.velocityX * dt;
     const newY = this.y + this.velocityY * dt;
     

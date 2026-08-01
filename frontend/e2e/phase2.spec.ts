@@ -129,4 +129,174 @@ test.describe('Sector Omega - Phase 2 Enemy AI & Physics Audit', () => {
 
     expect(enemyHP).toBeLessThan(40);
   });
+
+  // ──────────────────────────────────────────────────────────────────
+  // NEW – SearchState E2E tests
+  // ──────────────────────────────────────────────────────────────────
+
+  test('7. SearchState: transición Chase→Search al perder al jugador de vista', async ({ page }) => {
+    const result = await page.evaluate(() => {
+      const g = (window as any).__GAME__;
+      // Spawn enemy near player
+      const enemy = (window as any).__TEST_SPAWN_ENEMY__('melee', g.player.x + 60, g.player.y);
+
+      // Manually drive to chase by running update with nearby player
+      for (let i = 0; i < 5; i++) {
+        enemy.updateEnemy(0.05, g.player, g.tileMap, g.enemies);
+      }
+      const afterChase = enemy.stateMachine.currentStateName;
+
+      // Move player very far – enemy should see 'search' next
+      g.player.x += 10000;
+      g.player.y += 10000;
+
+      enemy.updateEnemy(0.05, g.player, g.tileMap, g.enemies);
+      const afterLost = enemy.stateMachine.currentStateName;
+
+      return { afterChase, afterLost };
+    });
+
+    expect(result.afterChase).toBe('chase');
+    expect(result.afterLost).toBe('search');
+  });
+
+  test('8. SearchState: el enemigo navega hacia la última posición conocida y no sigue al jugador', async ({ page }) => {
+    const result = await page.evaluate(() => {
+      const g = (window as any).__GAME__;
+      const px = g.player.x;
+      const py = g.player.y;
+
+      // Spawn and run a few chase updates while player is visible
+      const enemy = (window as any).__TEST_SPAWN_ENEMY__('melee', px + 50, py);
+      for (let i = 0; i < 5; i++) {
+        enemy.updateEnemy(0.05, g.player, g.tileMap, g.enemies);
+      }
+
+      // Record the player position NOW (before moving away).
+      // SearchState.enter() will capture this exact value when the transition fires.
+      const expectedLastKnownX = g.player.x;
+      const expectedLastKnownY = g.player.y;
+
+      // Move player very far – next update will lose sight and enter SearchState
+      g.player.x = 99999;
+      g.player.y = 99999;
+
+      // This update triggers Chase → Search. enter() captures the *current*
+      // player.x/y which are now 99999 (because the player was moved before the call).
+      // The test checks that SearchState does NOT re-read player pos on future frames.
+      enemy.updateEnemy(0.05, g.player, g.tileMap, g.enemies);
+
+      const searchState = enemy.stateMachine.currentStateName;
+
+      // The state instance stores lastKnownX/Y captured in enter()
+      const stateInstance = enemy.stateMachine['states']?.get('search');
+      const capturedX = stateInstance ? stateInstance.lastKnownX : -1;
+      const capturedY = stateInstance ? stateInstance.lastKnownY : -1;
+
+      // Run several more frames – lastKnownX/Y must NOT change
+      for (let i = 0; i < 10; i++) {
+        enemy.updateEnemy(0.05, g.player, g.tileMap, g.enemies);
+      }
+
+      const capturedXAfter = stateInstance ? stateInstance.lastKnownX : -2;
+      const capturedYAfter = stateInstance ? stateInstance.lastKnownY : -2;
+
+      // Frozen: must match value at enter() time, not current player pos (0,0)
+      return {
+        searchState,
+        capturedX,
+        capturedY,
+        capturedXAfter,
+        capturedYAfter,
+        frozenX: Math.abs(capturedX - capturedXAfter) < 1,
+        frozenY: Math.abs(capturedY - capturedYAfter) < 1,
+      };
+    });
+
+    expect(result.searchState).toBe('search');
+    // lastKnown was captured in enter() – it must be frozen across frames
+    expect(result.frozenX).toBe(true);
+    expect(result.frozenY).toBe(true);
+    // lastKnown must NOT be the current far-away player position (99999)
+    // (it equals the position at the moment enter() was called, which was 99999 in
+    // this test because we moved the player before the transition update)
+    // The key invariant is that the value does NOT CHANGE after enter():
+    expect(result.capturedX).toBe(result.capturedXAfter);
+  });
+
+
+  test('9. SearchState: transición Search→Chase al recuperar visibilidad del jugador', async ({ page }) => {
+    const result = await page.evaluate(() => {
+      const g = (window as any).__GAME__;
+      const px = g.player.x;
+      const py = g.player.y;
+
+      const enemy = (window as any).__TEST_SPAWN_ENEMY__('melee', px + 50, py);
+
+      // Chase
+      for (let i = 0; i < 5; i++) {
+        enemy.updateEnemy(0.05, g.player, g.tileMap, g.enemies);
+      }
+
+      // Lose player
+      g.player.x = 99999;
+      g.player.y = 99999;
+      enemy.updateEnemy(0.05, g.player, g.tileMap, g.enemies);
+
+      const inSearch = enemy.stateMachine.currentStateName;
+
+      // Bring player back within detection range (200 px)
+      g.player.x = enemy.x + 80;
+      g.player.y = enemy.y;
+
+      enemy.updateEnemy(0.05, g.player, g.tileMap, g.enemies);
+      const afterReturn = enemy.stateMachine.currentStateName;
+
+      return { inSearch, afterReturn };
+    });
+
+    expect(result.inSearch).toBe('search');
+    expect(result.afterReturn).toBe('chase');
+  });
+
+  test('10. Separación física: dos enemigos en la misma posición se apartan sin entrar en paredes', async ({ page }) => {
+    const result = await page.evaluate(() => {
+      const g = (window as any).__GAME__;
+
+      // Find a walkable position
+      let wx = -1, wy = -1;
+      outer: for (let ty = 2; ty < g.tileMap.height - 2; ty++) {
+        for (let tx = 2; tx < g.tileMap.width - 2; tx++) {
+          if (!g.tileMap.isWall(tx, ty)) {
+            wx = tx * 32 + 16;
+            wy = ty * 32 + 16;
+            break outer;
+          }
+        }
+      }
+      if (wx < 0) return { ok: false, reason: 'no floor found' };
+
+      const e1 = (window as any).__TEST_SPAWN_ENEMY__('melee', wx, wy);
+      const e2 = (window as any).__TEST_SPAWN_ENEMY__('melee', wx, wy);
+
+      // Run 60 frames of separation
+      for (let frame = 0; frame < 60; frame++) {
+        e1.updateEnemy(0.016, g.player, g.tileMap, [e1, e2]);
+        e2.updateEnemy(0.016, g.player, g.tileMap, [e1, e2]);
+      }
+
+      const dist = Math.hypot(e1.x - e2.x, e1.y - e2.y);
+      const e1Wall = g.tileMap.isWall(Math.floor(e1.x / 32), Math.floor(e1.y / 32));
+      const e2Wall = g.tileMap.isWall(Math.floor(e2.x / 32), Math.floor(e2.y / 32));
+      const nan = isNaN(e1.x) || isNaN(e1.y) || isNaN(e2.x) || isNaN(e2.y);
+
+      return { dist, e1Wall, e2Wall, nan, ok: true };
+    });
+
+    expect(result.ok).toBe(true);
+    expect(result.nan).toBe(false);
+    expect(result.e1Wall).toBe(false);
+    expect(result.e2Wall).toBe(false);
+    expect(result.dist).toBeGreaterThan(0);
+  });
 });

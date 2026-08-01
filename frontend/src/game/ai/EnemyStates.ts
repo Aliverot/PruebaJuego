@@ -8,7 +8,7 @@ export class PatrolState implements State {
   private wanderTimer = 0;
   private wanderTarget: { x: number; y: number } | null = null;
 
-  enter(): void {
+  enter(_ctx: StateContext): void {
     this.wanderTimer = 0;
     this.wanderTarget = null;
   }
@@ -57,13 +57,11 @@ export class ChaseState implements State {
   private pathTimer = 0;
   private path: { x: number; y: number }[] = [];
   private pathIndex = 0;
-  private lostTimer = 0;
 
-  enter(): void {
+  enter(_ctx: StateContext): void {
     this.pathTimer = 0;
     this.path = [];
     this.pathIndex = 0;
-    this.lostTimer = 0;
   }
 
   update(dt: number, ctx: StateContext): string | null {
@@ -80,12 +78,9 @@ export class ChaseState implements State {
       return 'attack';
     }
 
-    // Lost player
-    if (dist > enemy.detectionRange * 1.5) {
-      this.lostTimer += dt;
-      if (this.lostTimer > 3) return 'patrol';
-    } else {
-      this.lostTimer = 0;
+    // Lost player – transition to SearchState (not directly back to patrol)
+    if (dist > enemy.detectionRange * 1.5 || !player.active) {
+      return 'search';
     }
 
     // Update path periodically
@@ -117,6 +112,128 @@ export class ChaseState implements State {
       if (d > 0) {
         enemy.velocityX = (dx / d) * enemy.baseSpeed;
         enemy.velocityY = (dy / d) * enemy.baseSpeed;
+      }
+    }
+
+    return null;
+  }
+
+  exit(): void {}
+}
+
+/**
+ * SearchState – remembers the last known player position and navigates to it.
+ * Does NOT access player.x / player.y directly after losing sight.
+ * Transitions:
+ *   → 'chase'  if player re-detected
+ *   → 'patrol' if searchDuration exceeded without finding player
+ */
+export class SearchState implements State {
+  name = 'search';
+
+  // Last known world-space position (captured on enter)
+  public lastKnownX = 0;
+  public lastKnownY = 0;
+
+  private path: { x: number; y: number }[] = [];
+  private pathIndex = 0;
+  private pathTimer = 0;
+  private searchTimer = 0;
+  private readonly searchDuration = 5; // seconds to search before giving up
+  private arrivedAtLastKnown = false;
+
+  // Wander variables used after arriving at last known position
+  private wanderTimer = 0;
+  private wanderTarget: { x: number; y: number } | null = null;
+
+  enter(ctx: StateContext): void {
+    // Capture last known player position AT THE MOMENT we enter this state
+    this.lastKnownX = ctx.player.x;
+    this.lastKnownY = ctx.player.y;
+    this.path = [];
+    this.pathIndex = 0;
+    this.pathTimer = 0;
+    this.searchTimer = 0;
+    this.arrivedAtLastKnown = false;
+    this.wanderTimer = 0;
+    this.wanderTarget = null;
+  }
+
+  update(dt: number, ctx: StateContext): string | null {
+    const { enemy, player, tileMap } = ctx;
+
+    // If player re-enters detection range → chase
+    const dist = enemy.distanceTo(player);
+    if (dist < enemy.detectionRange && player.active) {
+      return 'chase';
+    }
+
+    // Advance search timer
+    this.searchTimer += dt;
+    if (this.searchTimer > this.searchDuration) {
+      return 'patrol';
+    }
+
+    if (!this.arrivedAtLastKnown) {
+      // Navigate to last known position via A*
+      this.pathTimer -= dt;
+      if (this.pathTimer <= 0) {
+        this.pathTimer = 0.5;
+        // Use stored last-known position, NOT current player position
+        this.path = Pathfinding.findPath(
+          enemy.x, enemy.y,
+          this.lastKnownX, this.lastKnownY,
+          tileMap
+        );
+        this.pathIndex = 0;
+      }
+
+      if (this.path.length > 0 && this.pathIndex < this.path.length) {
+        const target = this.path[this.pathIndex];
+        const dx = target.x - enemy.x;
+        const dy = target.y - enemy.y;
+        const d = Math.sqrt(dx * dx + dy * dy);
+        if (d < TileMap.TILE_SIZE * 0.5) {
+          this.pathIndex++;
+        } else {
+          enemy.velocityX = (dx / d) * enemy.baseSpeed * 0.7;
+          enemy.velocityY = (dy / d) * enemy.baseSpeed * 0.7;
+        }
+      } else {
+        // Check if we have arrived near last-known position
+        const dxLast = enemy.x - this.lastKnownX;
+        const dyLast = enemy.y - this.lastKnownY;
+        const dLast = Math.sqrt(dxLast * dxLast + dyLast * dyLast);
+        if (dLast < TileMap.TILE_SIZE * 1.5 || this.path.length === 0) {
+          this.arrivedAtLastKnown = true;
+          enemy.velocityX = 0;
+          enemy.velocityY = 0;
+        }
+      }
+    } else {
+      // Arrived – wander in a small area around last known position
+      this.wanderTimer -= dt;
+      if (this.wanderTimer <= 0 || !this.wanderTarget) {
+        this.wanderTimer = 1 + Math.random() * 1.5;
+        const angle = Math.random() * Math.PI * 2;
+        const radius = 40;
+        this.wanderTarget = {
+          x: this.lastKnownX + Math.cos(angle) * radius,
+          y: this.lastKnownY + Math.sin(angle) * radius,
+        };
+      }
+
+      if (this.wanderTarget) {
+        const dx = this.wanderTarget.x - enemy.x;
+        const dy = this.wanderTarget.y - enemy.y;
+        const d = Math.sqrt(dx * dx + dy * dy);
+        if (d > 5) {
+          enemy.velocityX = (dx / d) * enemy.baseSpeed * 0.4;
+          enemy.velocityY = (dy / d) * enemy.baseSpeed * 0.4;
+        } else {
+          enemy.velocityX = 0;
+          enemy.velocityY = 0;
+        }
       }
     }
 
@@ -198,7 +315,7 @@ export class FleeState implements State {
   name = 'flee';
   private fleeTimer = 0;
 
-  enter(): void {
+  enter(_ctx: StateContext): void {
     this.fleeTimer = 0;
   }
 
