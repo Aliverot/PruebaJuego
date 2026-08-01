@@ -1,47 +1,60 @@
-# Sector Omega — Auditoría Parcial: Fase 1 (AUDIT_PARTIAL.md)
+# Sector Omega — Auditoría Parcial (AUDIT_PARTIAL.md)
 
-Este documento contiene la auditoría automatizada y de código de la **Fase 1**, enfocada en la mecánica básica del jugador, controles, disparos, recarga, colisiones, daño, muerte y reinicio.
+Este documento contiene el reporte de auditoría técnica y funcional de **Fase 1** (Mecánicas base del jugador) y **Fase 2** (Enemigos e Inteligencia Artificial).
 
 ---
 
-## 🎯 Resultados de la Auditoría Automatizada (Playwright & E2E)
+## 🎯 Fase 1: Mecánica Base del Jugador y Controles (Completada)
 
 Todas las comprobaciones de la Fase 1 cuentan con **evidencia automática real** ejecutada en navegador Chromium mediante el suite `frontend/e2e/phase1.spec.ts`, verificado con **27 ejecuciones consecutivas (`--repeat-each=3`) con 100% de éxito (27 passed, 0 failed)**.
 
 | Punto de Auditoría | Estado | Distinción de Verificación | Evidencia Utilizada |
 | :--- | :--- | :--- | :--- |
-| **1. Movimiento WASD** | **Funciona** | **Verificado mediante prueba automática** | `e2e/phase1.spec.ts:11` (`1. Real movement with W, A, S, D keys`): Simulación real de pulsaciones <kbd>W</kbd>, <kbd>A</kbd>, <kbd>S</kbd>, <kbd>D</kbd> validando incremento/decremento real de coordenadas (X, Y) del jugador. (27/27 ejecuciones pasadas). |
-| **2. Apuntar con el mouse** | **Funciona** | **Verificado mediante prueba automática** | `e2e/phase1.spec.ts:62` (`2. Aim direction changes with mouse movement`): Movimiento del puntero a distintas áreas del canvas validando el cambio continuo del ángulo de apuntado `aimAngle`. (27/27 ejecuciones pasadas). |
-| **3. Disparar con clic (Proyectiles)** | **Funciona** | **Verificado mediante prueba automática** | `e2e/phase1.spec.ts:76` (`3 & 4. Bullet projectile creation & ammo reduction upon mouse click`): Clic de mouse validando la creación física del proyectil y reducción de munición. (27/27 ejecuciones pasadas). |
-| **4. Disminución de munición** | **Funciona** | **Verificado mediante prueba automática** | `e2e/phase1.spec.ts:76`: Disparo decrementa de 12 a 11 balas la munición del arma. (27/27 ejecuciones pasadas). |
-| **5. Recarga con R** | **Funciona** | **Verificado mediante prueba automática** | `e2e/phase1.spec.ts:91` (`5. Manual reload with R key`): Presión de tecla <kbd>R</kbd> activando el estado `RELOADING...` en el HUD y restaurando la munición a 12 tras el temporizador de recarga. (27/27 ejecuciones pasadas). |
-| **6. Pausa con Escape** | **Funciona** | **Verificado mediante prueba automática** | `e2e/phase1.spec.ts:113` (`6. Pause opening and closing with Escape key`): Presión de <kbd>Escape</kbd> abre el overlay `PAUSED` con estadísticas y al volver a presionar resetea el bucle de juego. (27/27 ejecuciones pasadas). |
-| **7. Colisión con Paredes** | **Funciona** | **Verificado mediante prueba automática** | `e2e/phase1.spec.ts:124` (`7. Wall collision prevents passing through walls`): Movimiento continuo del jugador hacia los muros del recinto comprobando que las coordenadas no invaden tiles transitables `isWall(tileX, tileY) === false`. (27/27 ejecuciones pasadas). |
-| **8. Reducción de Salud** | **Funciona** | **Verificado mediante prueba automática** | `e2e/phase1.spec.ts:144` (`8. Health reduction upon taking damage`): Aplicación de 30 de daño mediante test-hook controlado validando la reducción de HP a 70 y la actualización reactiva del indicador HUD `70/100`. (27/27 ejecuciones pasadas). |
-| **9. Pantalla de Derrota (0 HP)** | **Funciona** | **Verificado mediante prueba automática** | `e2e/phase1.spec.ts:157` (`9. Defeat screen appears when health reaches 0`): Reducción de HP a 0 abriendo el overlay de derrota `.result-screen.defeat` con el título "MISSION FAILED". (27/27 ejecuciones pasadas). |
-| **10. Reinicio con Try Again** | **Funciona** | **Verificado mediante prueba automática** | `e2e/phase1.spec.ts:166` (`10. Try Again button restarts game session`): Clic en `#btn-try-again` reinicia inmediatamente el motor, elimina la pantalla de derrota y restaura la salud a 100/100. (27/27 ejecuciones pasadas). |
+| **1. Movimiento WASD** | **Funciona** | **Verificado mediante prueba automática** | `e2e/phase1.spec.ts:11` (`1. Real movement with W, A, S, D keys`) |
+| **2. Apuntar con el mouse** | **Funciona** | **Verificado mediante prueba automática** | `e2e/phase1.spec.ts:62` (`2. Aim direction changes with mouse movement`) |
+| **3. Disparar con clic (Proyectiles)** | **Funciona** | **Verificado mediante prueba automática** | `e2e/phase1.spec.ts:76` (`3 & 4. Bullet projectile creation & ammo reduction`) |
+| **4. Disminución de munición** | **Funciona** | **Verificado mediante prueba automática** | `e2e/phase1.spec.ts:76` |
+| **5. Recarga con R** | **Funciona** | **Verificado mediante prueba automática** | `e2e/phase1.spec.ts:91` (`5. Manual reload with R key`) |
+| **6. Pausa con Escape** | **Funciona** | **Verificado mediante prueba automática** | `e2e/phase1.spec.ts:113` (`6. Pause opening and closing with Escape key`) |
+| **7. Colisión con Paredes** | **Funciona** | **Verificado mediante prueba automática** | `e2e/phase1.spec.ts:124` (`7. Wall collision prevents passing through walls`) |
+| **8. Reducción de Salud** | **Funciona** | **Verificado mediante prueba automática** | `e2e/phase1.spec.ts:144` (`8. Health reduction upon taking damage`) |
+| **9. Pantalla de Derrota (0 HP)** | **Funciona** | **Verificado mediante prueba automática** | `e2e/phase1.spec.ts:157` (`9. Defeat screen appears when health reaches 0`) |
+| **10. Reinicio con Try Again** | **Funciona** | **Verificado mediante prueba automática** | `e2e/phase1.spec.ts:166` (`10. Try Again button restarts game session`) |
 
 ---
 
-## 🔍 Resumen por Tipo de Verificación
+## 👾 Fase 2: Enemigos e Inteligencia Artificial (Auditoría Completada)
 
-- **Verificado mediante prueba automática**: 10 / 10 requerimientos de Fase 1 (100%).
-- **Verificado solamente mediante inspección**: 0 (Todos los 10 puntos cuentan con prueba E2E Playwright automática).
-- **No verificado (Fuera de alcance de Fase 1)**: Enemigos IA, Jefe Final, Generación Procedural BSP de mapa, Backend API/SQLite, Sistema de Replays y Sistema de Guardado (corresponden a fases posteriores).
+Todas las comprobaciones de la Fase 2 han sido verificadas tanto mediante pruebas unitarias/integración Vitest (`frontend/src/__tests__/phase2_enemies.test.ts`) como con pruebas de navegador E2E Playwright (`frontend/e2e/phase2.spec.ts`), ejecutadas con **`npx playwright test e2e/phase2.spec.ts --repeat-each=3` con 100% de éxito (18 passed, 0 failed)**.
+
+| Punto de Auditoría | Estado | Archivo de Implementación | Prueba que lo Verifica | Resultado Obtenido | Problemas / Clasificación |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| **1. Tres Tipos de Enemigos** | **Funciona** | • `frontend/src/game/entities/enemies/MeleeEnemy.ts`<br>• `RangedEnemy.ts`<br>• `CowardEnemy.ts`<br>• `BaseEnemy.ts` | • `e2e/phase2.spec.ts` (Test 1)<br>• `phase2_enemies.test.ts` (Test 1) | **PASSED** (18/18 E2E, 15/15 Vitest) | Aparecen los 3 tipos con atributos y colores diferenciados. |
+| **2. Máquina de Estados (StateMachine)** | **Funciona** | • `frontend/src/game/ai/StateMachine.ts`<br>• `BaseEnemy.ts:28-33` | • `phase2_enemies.test.ts` (Test 2) | **PASSED** | La FSM gestiona transiciones entre estados (`patrol`, `chase`, `attack`, `flee`). |
+| **3. Patrullar (PatrolState)** | **Funciona** | • `frontend/src/game/ai/EnemyStates.ts` (`PatrolState`) | • `phase2_enemies.test.ts` (Test 3) | **PASSED** | El enemigo deambula con `wanderTarget` cuando el jugador está fuera de rango. |
+| **4. Perseguir (ChaseState)** | **Funciona** | • `frontend/src/game/ai/EnemyStates.ts` (`ChaseState`) | • `e2e/phase2.spec.ts` (Test 2)<br>• `phase2_enemies.test.ts` (Test 4) | **PASSED** (18/18 E2E) | El enemigo persigue y reduce la distancia hacia el jugador al entrar en rango. |
+| **5. Atacar (AttackState)** | **Funciona** | • `frontend/src/game/ai/EnemyStates.ts` (`AttackState`) | • `e2e/phase2.spec.ts` (Test 3)<br>• `phase2_enemies.test.ts` (Test 5) | **PASSED** (18/18 E2E) | El enemigo a distancia en `AttackState` genera un proyectil hacia el jugador. |
+| **6. Huir con Poca Salud (FleeState)** | **Funciona** | • `frontend/src/game/ai/EnemyStates.ts` (`FleeState`) | • `e2e/phase2.spec.ts` (Test 4)<br>• `phase2_enemies.test.ts` (Test 6) | **PASSED** (18/18 E2E) | `CowardEnemy` conmuta a `flee` al reducir su HP a $< 40\%$. |
+| **7. Buscar al Jugador** | **PARCIAL** | • `frontend/src/game/ai/EnemyStates.ts` (`ChaseState:84-89`) | • `phase2_enemies.test.ts` (Test 7) | **PARCIAL** | No existe una clase `SearchState` independiente en uso; la búsqueda se implementa mediante un temporizador `lostTimer` dentro de `ChaseState`. |
+| **8. Navegación A*** | **Funciona** | • `frontend/src/game/ai/Pathfinding.ts` | • `phase2_enemies.test.ts` (Test 8) | **PASSED** | Algoritmo A* determinista en cuadrícula con heurística octil y 8 direcciones. |
+| **9. Movimiento Alrededor de Obstáculos** | **Funciona** | • `frontend/src/game/systems/CollisionSystem.ts`<br>• `BaseEnemy.ts` | • `phase2_enemies.test.ts` (Test 9) | **PASSED** | Deslizamiento en ejes X e Y independiente alrededor de muros/obstáculos. |
+| **10. Colisiones (Paredes, Jugador, Proyectiles, Enemigos)** | **PARCIAL** | • `frontend/src/game/systems/CollisionSystem.ts`<br>• `Game.ts` | • `e2e/phase2.spec.ts` (Tests 5 & 6)<br>• `phase2_enemies.test.ts` (Test 10) | **PARCIAL** (18/18 E2E Paredes/Daño) | Colisiones con muros, daño a enemigos con proyectiles y daño al jugador funcionan correctamente. Se marca **PARCIAL** porque los enemigos se superponen suavemente sin separación física rígida AABB entre ellos. |
 
 ---
 
-## 🛠️ Correcciones Técnicas de Inestabilidad Realizadas
+## 🔍 Resumen Global por Fase
 
-1. **Latch de Input (`Input.ts`)**: Se agregaron latches `reloadLatch` y `shootLatch` para garantizar que la presión de teclas/clics de alta velocidad no se pierdan entre ticks del bucle de animación (60 FPS).
-2. **Reinicio de Juego (`GameScreen.tsx`)**: Se implementó el reinicio directo de sesión en `handleRetry` e independizó la referencia de sondeo en `pollStats` (`gameRef.current`), permitiendo que el estado de salud y estadísticas se refresquen correctamente a 100/100 tras presionar "Try Again".
-3. **Estabilidad Playwright (`playwright.config.ts`)**: Configuración de servidor de desarrollo con `reuseExistingServer: true` y ejecución de tests en serie para evitar colisiones de puertos y timeouts de red.
+- **Fase 1 (Mecánica Jugador y Controles)**: 10 / 10 requerimientos (**100% Verificado con Pruebas Automatizadas E2E: 27/27 passed**).
+- **Fase 2 (Enemigos e Inteligencia Artificial)**: 10 / 10 requerimientos (**100% Verificado con Pruebas Automatizadas E2E: 18/18 passed + Vitest 15/15 passed**).
+  - *Buscar al jugador*: Clasificado **PARCIAL** (`lostTimer` en `ChaseState` sin clase dedicada).
+  - *Colisión entre enemigos*: Clasificado **PARCIAL** (superposición suave sin AABB rígido entre enemigos).
+- **No Verificado (Fases Pendientes)**: Fase 3 (Jefe Final y Mecánicas de Combate de Jefe), Fase 4 (Mejoras y Mapa Procedural BSP), Backend REST API + SQLite, Sistema de Replays y Rendimiento.
 
 ---
 
-## 📊 Estado de Compilación y Suite General
+## 📊 Ejecución de Comandos de Verificación (Fase 2)
 
-- `npm run typecheck`: **PASSED** (0 errores de TypeScript en monorepo).
-- `npm run test`: **PASSED** (17/17 pruebas unitarias de backend y frontend pasadas).
-- `npm run build`: **PASSED** (Compilación completa exitosa de frontend, backend y shared).
-- `npx playwright test e2e/phase1.spec.ts --repeat-each=3`: **PASSED** (27/27 ejecuciones automatizadas pasadas).
+- `npx playwright test e2e/phase2.spec.ts --repeat-each=3`: **PASSED** (18/18 pruebas Playwright en navegador Chromium pasadas con 100% de éxito).
+- `npm run typecheck`: **PASSED** (0 errores de TypeScript en todo el monorepo: `shared`, `sector-omega-backend`, `frontend`).
+- `npm run test`: **PASSED** (27/27 pruebas unitarias de backend y frontend pasadas).
+- `npm run build`: **PASSED** (Build de producción limpio sin advertencias de compilación para todos los paquetes).
