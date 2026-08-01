@@ -1,20 +1,20 @@
 import { useEffect, useRef, useState, useCallback } from 'react';
 import { Game } from '../game/core/Game';
-import { MeleeEnemy } from '../game/entities/enemies/MeleeEnemy';
-import { RangedEnemy } from '../game/entities/enemies/RangedEnemy';
-import { CowardEnemy } from '../game/entities/enemies/CowardEnemy';
-import { Projectile } from '../game/entities/Projectile';
 import { registerTestHooks, unregisterTestHooks } from '../utils/testHooks';
 import type { GameSettings } from '../hooks/useGameSettings';
 import { saveGame, submitScore } from '../services/api';
 import type { UpgradeType } from '../game/systems/UpgradeSystem';
 import { UPGRADE_DEFS } from '../game/systems/UpgradeSystem';
+import type { ReplayFrame } from '../game/systems/ReplaySystem';
 
 interface GameScreenProps {
   seed: string;
   difficulty: 'easy' | 'normal' | 'hard';
   isLoadedGame: boolean;
   savedState?: Record<string, unknown>;
+  isReplayMode?: boolean;
+  replayFrames?: ReplayFrame[];
+  replayUpgrades?: UpgradeType[];
   user: { id: number; username: string } | null;
   settings: GameSettings;
   onBackToMenu: () => void;
@@ -32,20 +32,25 @@ interface GameStats {
   time: number;
   enemiesKilled: number;
   upgrades: UpgradeType[];
+  currentFrame: number;
+  maxFrame: number;
 }
 
 type ScreenState = 'playing' | 'paused' | 'upgradeSelection' | 'victory' | 'defeat';
 
 export function GameScreen({
-  seed, difficulty, isLoadedGame, savedState, user, settings, onBackToMenu, showNotification
+  seed, difficulty, isLoadedGame, savedState, isReplayMode = false, replayFrames = [], replayUpgrades = [], user, settings, onBackToMenu, showNotification
 }: GameScreenProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const gameRef = useRef<Game | null>(null);
   const [screenState, setScreenState] = useState<ScreenState>('playing');
+  const [isReplayPaused, setIsReplayPaused] = useState(false);
+  const [isReplayFinished, setIsReplayFinished] = useState(false);
+
   const [stats, setStats] = useState<GameStats>({
     health: 100, maxHealth: 100, ammo: 12, maxAmmo: 12,
     isReloading: false, score: 0, level: 1, time: 0,
-    enemiesKilled: 0, upgrades: []
+    enemiesKilled: 0, upgrades: [], currentFrame: 0, maxFrame: 0
   });
   const [pendingUpgrades, setPendingUpgrades] = useState<UpgradeType[]>([]);
 
@@ -81,22 +86,29 @@ export function GameScreen({
     game.soundManager.setVolume(settings.volume);
     game.soundManager.setEnabled(settings.showEffects);
 
-    // Set callbacks
-    game.onLevelComplete = (upgrades: UpgradeType[]) => {
-      setPendingUpgrades(upgrades);
-      setScreenState('upgradeSelection');
-      game.loop.stop();
-    };
+    if (isReplayMode) {
+      game.startReplay(replayFrames, replayUpgrades);
+      game.onReplayFinished = () => {
+        setIsReplayFinished(true);
+      };
+    } else {
+      // Set callbacks for normal game mode
+      game.onLevelComplete = (upgrades: UpgradeType[]) => {
+        setPendingUpgrades(upgrades);
+        setScreenState('upgradeSelection');
+        game.loop.stop();
+      };
 
-    game.onPlayerDeath = () => {
-      setScreenState('defeat');
-      game.loop.stop();
-    };
+      game.onPlayerDeath = () => {
+        setScreenState('defeat');
+        game.loop.stop();
+      };
 
-    game.onBossDefeated = () => {
-      setScreenState('victory');
-      game.loop.stop();
-    };
+      game.onBossDefeated = () => {
+        setScreenState('victory');
+        game.loop.stop();
+      };
+    }
 
     game.init();
 
@@ -118,6 +130,8 @@ export function GameScreen({
           time: Math.floor((Date.now() - currentGame.startTime) / 1000),
           enemiesKilled: currentGame.enemiesKilled,
           upgrades: currentGame.appliedUpgrades,
+          currentFrame: currentGame.loop.frameCount,
+          maxFrame: currentGame.replaySystem.getMaxFrame(),
         });
       }
       rafId = requestAnimationFrame(pollStats);
@@ -131,7 +145,7 @@ export function GameScreen({
       gameRef.current = null;
     };
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [seed, difficulty]);
+  }, [seed, difficulty, isReplayMode]);
 
   // Handle pause key
   useEffect(() => {
@@ -141,18 +155,28 @@ export function GameScreen({
         const game = gameRef.current;
         if (!game) return;
 
-        if (screenState === 'playing') {
-          game.loop.stop();
-          setScreenState('paused');
-        } else if (screenState === 'paused') {
-          game.loop.start();
-          setScreenState('playing');
+        if (isReplayMode) {
+          if (game.replaySystem.isPlaybackPausedState()) {
+            game.replaySystem.resumePlayback();
+            setIsReplayPaused(false);
+          } else {
+            game.replaySystem.pausePlayback();
+            setIsReplayPaused(true);
+          }
+        } else {
+          if (screenState === 'playing') {
+            game.loop.stop();
+            setScreenState('paused');
+          } else if (screenState === 'paused') {
+            game.loop.start();
+            setScreenState('playing');
+          }
         }
       }
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [screenState]);
+  }, [screenState, isReplayMode]);
 
   const handleResume = useCallback(() => {
     const game = gameRef.current;
@@ -162,8 +186,24 @@ export function GameScreen({
     }
   }, []);
 
+  const handleReplayPause = useCallback(() => {
+    const game = gameRef.current;
+    if (game) {
+      game.replaySystem.pausePlayback();
+      setIsReplayPaused(true);
+    }
+  }, []);
+
+  const handleReplayResume = useCallback(() => {
+    const game = gameRef.current;
+    if (game) {
+      game.replaySystem.resumePlayback();
+      setIsReplayPaused(false);
+    }
+  }, []);
+
   const handleSave = useCallback(async () => {
-    if (!user || !gameRef.current) return;
+    if (!user || !gameRef.current || isReplayMode) return;
     try {
       const game = gameRef.current;
       await saveGame({
@@ -182,10 +222,10 @@ export function GameScreen({
     } catch {
       showNotification('error', 'Failed to save game');
     }
-  }, [user, showNotification]);
+  }, [user, showNotification, isReplayMode]);
 
   const handleSubmitScore = useCallback(async () => {
-    if (!user || !gameRef.current) return;
+    if (!user || !gameRef.current || isReplayMode) return;
     try {
       const game = gameRef.current;
       await submitScore({
@@ -200,7 +240,7 @@ export function GameScreen({
     } catch {
       showNotification('error', 'Failed to submit score');
     }
-  }, [user, showNotification, screenState]);
+  }, [user, showNotification, screenState, isReplayMode]);
 
   const handleApplyUpgrade = useCallback((type: UpgradeType) => {
     const game = gameRef.current;
@@ -208,7 +248,6 @@ export function GameScreen({
     game.applyUpgrade(type);
     setPendingUpgrades([]);
     setScreenState('playing');
-    // Advance to next level
     game.advanceLevel();
     game.loop.start();
   }, []);
@@ -254,7 +293,6 @@ export function GameScreen({
   const healthPercent = stats.maxHealth > 0 ? (stats.health / stats.maxHealth) * 100 : 0;
   const healthClass = healthPercent > 60 ? 'health-high' : healthPercent > 30 ? 'health-mid' : 'health-low';
 
-  // Count upgrade stacks for display
   const upgradeStacks = new Map<UpgradeType, number>();
   for (const u of stats.upgrades) {
     upgradeStacks.set(u, (upgradeStacks.get(u) || 0) + 1);
@@ -263,6 +301,76 @@ export function GameScreen({
   return (
     <div className="game-screen">
       <canvas ref={canvasRef} className="game-canvas" />
+
+      {/* Replay Controls Banner */}
+      {isReplayMode && (
+        <div
+          id="replay-banner"
+          style={{
+            position: 'absolute',
+            top: '16px',
+            left: '50%',
+            transform: 'translateX(-50%)',
+            zIndex: 100,
+            display: 'flex',
+            alignItems: 'center',
+            gap: '16px',
+            backgroundColor: 'rgba(15, 23, 42, 0.9)',
+            border: '1px solid var(--color-primary, #00f0ff)',
+            borderRadius: '8px',
+            padding: '8px 16px',
+            boxShadow: '0 0 15px rgba(0, 240, 255, 0.3)',
+          }}
+        >
+          <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+            <span style={{ color: '#ff4444', fontWeight: 'bold', fontSize: '1.1rem' }}>🔴 REPLAY MODE</span>
+            <span className="text-dim text-mono" style={{ fontSize: '0.85rem' }}>
+              FRAME: {stats.currentFrame} / {stats.maxFrame} ({formatTime(stats.time)})
+            </span>
+          </div>
+
+          <div style={{ display: 'flex', gap: '8px' }}>
+            {isReplayPaused ? (
+              <button id="btn-replay-resume" className="btn btn-sm btn-primary" onClick={handleReplayResume}>
+                ▶ RESUME
+              </button>
+            ) : (
+              <button id="btn-replay-pause" className="btn btn-sm btn-accent" onClick={handleReplayPause}>
+                ⏸ PAUSE
+              </button>
+            )}
+            <button id="btn-replay-exit" className="btn btn-sm btn-ghost" onClick={onBackToMenu}>
+              🚪 EXIT REPLAY
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Replay Finished Banner */}
+      {isReplayMode && isReplayFinished && (
+        <div
+          id="replay-finished-overlay"
+          style={{
+            position: 'absolute',
+            bottom: '80px',
+            left: '50%',
+            transform: 'translateX(-50%)',
+            zIndex: 100,
+            backgroundColor: 'rgba(10, 15, 30, 0.95)',
+            border: '1px solid #00ff88',
+            borderRadius: '8px',
+            padding: '12px 24px',
+            textAlign: 'center',
+          }}
+        >
+          <div style={{ color: '#00ff88', fontWeight: 'bold', marginBottom: '8px' }}>
+            REPLAY PLAYBACK FINISHED
+          </div>
+          <button id="btn-replay-finished-exit" className="btn btn-primary btn-sm" onClick={onBackToMenu}>
+            RETURN TO HISTORY
+          </button>
+        </div>
+      )}
 
       {/* HUD - only visible when playing */}
       {screenState === 'playing' && (
@@ -312,11 +420,17 @@ export function GameScreen({
             {/* Bottom Left: Controls */}
             <div className="hud-panel">
               <div className="controls-hint">
-                <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> Move &nbsp;
-                <kbd>🖱️</kbd> Aim &nbsp;
-                <kbd>Click</kbd> Shoot &nbsp;
-                <kbd>R</kbd> Reload &nbsp;
-                <kbd>ESC</kbd> Pause
+                {isReplayMode ? (
+                  <span>REPLAY PLAYBACK — MANUAL CONTROL DISABLED</span>
+                ) : (
+                  <>
+                    <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> Move &nbsp;
+                    <kbd>🖱️</kbd> Aim &nbsp;
+                    <kbd>Click</kbd> Shoot &nbsp;
+                    <kbd>R</kbd> Reload &nbsp;
+                    <kbd>ESC</kbd> Pause
+                  </>
+                )}
               </div>
             </div>
 
@@ -342,8 +456,8 @@ export function GameScreen({
         </div>
       )}
 
-      {/* Pause Overlay */}
-      {screenState === 'paused' && (
+      {/* Pause Overlay (Normal game mode only) */}
+      {!isReplayMode && screenState === 'paused' && (
         <div className="pause-overlay">
           <div className="pause-content">
             <h2>PAUSED</h2>
@@ -376,8 +490,8 @@ export function GameScreen({
         </div>
       )}
 
-      {/* Upgrade Selection Overlay */}
-      {screenState === 'upgradeSelection' && pendingUpgrades.length > 0 && (
+      {/* Upgrade Selection Overlay (Normal game mode only) */}
+      {!isReplayMode && screenState === 'upgradeSelection' && pendingUpgrades.length > 0 && (
         <div className="upgrade-overlay">
           <h2 className="heading-display heading-lg text-accent animate-fade-in-down">CHOOSE AN UPGRADE</h2>
           <div className="upgrade-cards">
@@ -403,8 +517,8 @@ export function GameScreen({
         </div>
       )}
 
-      {/* Victory Overlay */}
-      {screenState === 'victory' && (
+      {/* Victory Overlay (Normal game mode only) */}
+      {!isReplayMode && screenState === 'victory' && (
         <div className="screen screen-overlay">
           <div className="result-screen victory">
             <h1 className="heading-display">MISSION COMPLETE</h1>
@@ -425,14 +539,6 @@ export function GameScreen({
                 <div className="stat-label">Time</div>
                 <div className="stat-value">{formatTime(stats.time)}</div>
               </div>
-              <div className="result-stat">
-                <div className="stat-label">Health</div>
-                <div className="stat-value">{stats.health}</div>
-              </div>
-              <div className="result-stat">
-                <div className="stat-label">Upgrades</div>
-                <div className="stat-value">{stats.upgrades.length}</div>
-              </div>
             </div>
             <div className="menu-buttons">
               {user && (
@@ -444,8 +550,8 @@ export function GameScreen({
         </div>
       )}
 
-      {/* Defeat Overlay */}
-      {screenState === 'defeat' && (
+      {/* Defeat Overlay (Normal game mode only) */}
+      {!isReplayMode && screenState === 'defeat' && (
         <div className="screen screen-overlay">
           <div className="result-screen defeat">
             <h1 className="heading-display">MISSION FAILED</h1>

@@ -3,6 +3,10 @@ export interface InputSnapshot {
   mouseX: number;
   mouseY: number;
   mouseDown: boolean;
+  aimAngle?: number;
+  isShooting?: boolean;
+  isReloading?: boolean;
+  movement?: { x: number; y: number };
 }
 
 export class Input {
@@ -12,6 +16,7 @@ export class Input {
   private mouseDown = false;
   private reloadLatch = false;
   private shootLatch = false;
+  private isLockout = false;
 
   private handleKeyDown: (e: KeyboardEvent) => void;
   private handleKeyUp: (e: KeyboardEvent) => void;
@@ -22,24 +27,39 @@ export class Input {
 
   constructor(private canvas: HTMLCanvasElement) {
     this.handleKeyDown = (e) => {
+      if (this.isLockout) {
+        if (e.code === 'Escape') {
+          this.keys['Escape'] = true;
+        }
+        return;
+      }
       this.keys[e.code] = true;
       if (e.code === 'KeyR') this.reloadLatch = true;
     };
     this.handleKeyUp = (e) => {
+      if (this.isLockout) {
+        if (e.code === 'Escape') {
+          this.keys['Escape'] = false;
+        }
+        return;
+      }
       this.keys[e.code] = false;
     };
     this.handleMouseMove = (e) => {
+      if (this.isLockout) return;
       const rect = canvas.getBoundingClientRect();
       this.mouseX = e.clientX - rect.left;
       this.mouseY = e.clientY - rect.top;
     };
     this.handleMouseDown = (e) => {
+      if (this.isLockout) return;
       if (e.button === 0) {
         this.mouseDown = true;
         this.shootLatch = true;
       }
     };
     this.handleMouseUp = (e) => {
+      if (this.isLockout) return;
       if (e.button === 0) this.mouseDown = false;
     };
     this.handleContextMenu = (e) => e.preventDefault();
@@ -50,6 +70,20 @@ export class Input {
     window.addEventListener('mousedown', this.handleMouseDown);
     window.addEventListener('mouseup', this.handleMouseUp);
     canvas.addEventListener('contextmenu', this.handleContextMenu);
+  }
+
+  public setLockout(lockout: boolean): void {
+    this.isLockout = lockout;
+    if (lockout) {
+      this.keys = {};
+      this.mouseDown = false;
+      this.reloadLatch = false;
+      this.shootLatch = false;
+    }
+  }
+
+  public isLockedOut(): boolean {
+    return this.isLockout;
   }
 
   public destroy(): void {
@@ -101,18 +135,24 @@ export class Input {
   }
 
   public getSnapshot(): InputSnapshot {
+    const move = this.getMovementVector();
     return {
       keys: { ...this.keys },
       mouseX: this.mouseX,
       mouseY: this.mouseY,
       mouseDown: this.mouseDown,
+      movement: move,
+      isShooting: this.isShooting(),
+      isReloading: this.isReloading(),
     };
   }
 
   public applySnapshot(snapshot: InputSnapshot): void {
-    this.keys = { ...snapshot.keys };
-    this.mouseX = snapshot.mouseX;
-    this.mouseY = snapshot.mouseY;
-    this.mouseDown = snapshot.mouseDown;
+    this.keys = snapshot.keys ? { ...snapshot.keys } : {};
+    this.mouseX = snapshot.mouseX ?? 0;
+    this.mouseY = snapshot.mouseY ?? 0;
+    this.mouseDown = !!snapshot.mouseDown;
+    this.shootLatch = !!snapshot.isShooting;
+    this.reloadLatch = !!snapshot.isReloading;
   }
 }

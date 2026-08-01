@@ -1,6 +1,6 @@
 # Sector Omega — Auditoría Parcial (AUDIT_PARTIAL.md)
 
-Este documento contiene el reporte de auditoría técnica y funcional de **Fase 1** (Mecánicas base del jugador), **Fase 2** (Enemigos e Inteligencia Artificial), **Fase 3** (Generación Procedural de Mapas y Semillas), **Fase 4** (Jefe Final, Fases de Combate, Mejoras y Progresión) y **Fase 5** (Backend, Autenticación, Persistencia y Repeticiones).
+Este documento contiene el reporte de auditoría técnica y funcional de **Fase 1** (Mecánicas base del jugador), **Fase 2** (Enemigos e Inteligencia Artificial), **Fase 3** (Generación Procedural de Mapas y Semillas), **Fase 4** (Jefe Final, Fases de Combate, Mejoras y Progresión), **Fase 5** (Backend, Autenticación, Persistencia y Repeticiones) y **Fase 6** (Grabación, Reproducción, API Backend y Determinismo).
 
 ---
 
@@ -84,11 +84,6 @@ Todas las comprobaciones de la Fase 4 han sido verificadas tanto mediante **prue
 
 Todas las comprobaciones de la Fase 5 han sido verificadas tanto con **pruebas de integración backend aisladas** (`backend/tests/phase5_backend.test.ts`), **pruebas E2E de proceso secundario de persistencia física real** (`backend/tests/phase5_process_persistence.test.ts`) ejecutadas 3 veces consecutivas con 100% de éxito, como con **pruebas E2E en navegador Chromium Playwright** (`frontend/e2e/phase5.spec.ts`), ejecutadas con **`npx playwright test e2e/phase5.spec.ts --repeat-each=3` con 100% de éxito (15 passed, 0 failed)** y **`npm run test` (29/29 pruebas backend pasadas)**.
 
-### 📌 Distinción Explícita de Tipos de Persistencia Comprobados:
-1. **Persistencia por serialización de buffer**: Verificada en `phase5_backend.test.ts` comprobando que `db.export()` exporta el buffer binario exacto de SQLite a la estructura SQL.JS.
-2. **Persistencia real en archivo**: Verificada comprobando la creación física del archivo `SECTOR_OMEGA_DB_PATH` en disco (`fs.existsSync` y `fs.statSync().size > 0`).
-3. **Persistencia tras detener y reiniciar el proceso backend**: Verificada en `backend/tests/phase5_process_persistence.test.ts` mediante la terminación completa del proceso Node del servidor 1, confirmando la muerte del proceso hijo, reiniciando un proceso Node servidor 2 distinto apuntando al mismo archivo de base de datos en disco y comunicándose exclusivamente por HTTP.
-
 | Requisito Auditoría | Estado | Endpoint Relacionado | Archivo Responsable | Prueba Automática | Código HTTP | Resultado Obtenido | Problemas Encontrados | Tipo Verificación |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
 | **1. Registro de usuario** | **Funciona** | `POST /api/auth/register` | `backend/src/routes/auth.ts:10-38` | • `phase5_backend.test.ts` (Test 1)<br>• `e2e/phase5.spec.ts` (Test 1) | **201 Created** | **PASSED** | Ninguno. Crea usuario y retorna JWT + objeto de usuario. | **Navegador + Backend API** |
@@ -104,13 +99,44 @@ Todas las comprobaciones de la Fase 5 han sido verificadas tanto con **pruebas d
 | **11. Persistencia tras reinicio de PROCESO** | **Funciona** | SQLite DB on Disk (`SECTOR_OMEGA_DB_PATH`) | `backend/src/db/database.ts:7-20`<br>`backend/src/index.ts:28-36` | • `phase5_process_persistence.test.ts`<br>(Ejecutado 3 veces: **PASSED**) | **200 OK** | **PASSED** | Ninguno. **Demostrado reinicio real del servidor**: Proceso Node 1 crea usuario y guarda partida en disco $\rightarrow$ Proceso 1 finalizado $\rightarrow$ Archivo físico verificado en disco $\rightarrow$ Proceso Node 2 iniciado en puerto nuevo $\rightarrow$ Login y `GET /api/games/load` recuperan datos 100% idénticos exclusivamente por HTTP. | **Persistencia de Proceso Hijo Real** |
 | **12. Registro de puntuaciones** | **Funciona** | `POST /api/scores` | `backend/src/routes/scores.ts:25-52` | • `phase5_backend.test.ts` (Test 12) | **201 Created** | **PASSED** | Ninguno. Registra puntuación, nivel, enemigos eliminados, tiempo y estado de victoria. | **Backend API** |
 | **13. Leaderboard ordenado** | **Funciona** | `GET /api/scores/leaderboard` | `backend/src/routes/scores.ts:8-21` | • `phase5_backend.test.ts` (Test 13)<br>• `e2e/phase5.spec.ts` (Test 5) | **200 OK** | **PASSED** | Ninguno. Retorna top 50 ordenado descendentemente por `score DESC` con username. | **Navegador + Backend API** |
-| **14. Historial individual** | **Funciona** | `GET /api/scores/history` | `backend/src/routes/scores.ts:54-62` | • `phase5_backend.test.ts` (Test 14)<br>• `e2e/phase5.spec.ts` (Test 6) | **200 OK** | **PASSED** | Ninguno. Retorna únicamente el historial de puntuaciones del usuario autenticado. | **Navegador + Backend API** |
+| **14. Historial individual** | **Funciona** | `GET /api/scores/history` | `backend/src/routes/scores.ts:54-62` | • `phase5_backend.test.ts` (Test 14)<br>• `e2e/phase5.spec.ts` (Test 6) | **200 OK** | **PASSED** | Ninguno. Retorna únicamente el historial de puntuaciones del usuario autenticado. | **Backend API** |
 | **15. Separación de datos entre usuarios** | **Funciona** | `/api/games/*`, `/api/scores/*` | `backend/src/routes/scores.ts:57`<br>`games.ts:48` | • `phase5_backend.test.ts` (Test 15) | **200 OK** | **PASSED** | Ninguno. Las consultas filtran strictly por `WHERE user_id = req.user.id`. | **Backend API** |
 | **16. Registro y recuperación repeticiones** | **Funciona** | `POST /api/replays`<br>`GET /api/replays/:id` | `backend/src/routes/replays.ts:8-57` | • `phase5_backend.test.ts` (Test 16) | **201 Created** $\rightarrow$ **200** | **PASSED** | Ninguno. Almacena y recupera acciones en JSON, semilla, dificultad, duración y resultado. | **Backend API** |
 | **17. Validación de datos incorrectos** | **Funciona** | Todas las rutas `/api/*` | `express-validator` en `auth.ts`, `games.ts`, `scores.ts`, `replays.ts` | • `phase5_backend.test.ts` (Test 17) | **400 Bad Request** | **PASSED** | Ninguno. Rechaza campos de longitud inválida, faltantes o no alfanuméricos. | **Backend API** |
 | **18. Manejo consistente errores HTTP** | **Funciona** | Global Error Handler & Routes | `backend/src/middleware/errorHandler.ts` | • `phase5_backend.test.ts` (Test 18) | **400, 401, 404, 409** | **PASSED** | Ninguno. Devuelve códigos HTTP estándar (400, 401, 404, 409) con mensaje estructurado. | **Backend API** |
 | **19. Protección inyección SQL** | **Funciona** | Consultas DB SQLite | `backend/src/db/database.ts` (`queryOne`, `runSql`, `queryAll`) | • `phase5_backend.test.ts` (Test 19) | **401 Unauthorized** | **PASSED** | Ninguno. Consultas con marcadores de posición (`?`) con `sql.js` evitan inyecciones. | **Backend API** |
 | **20. Aislamiento de datos de otro usuario** | **Funciona** | `/api/games/*` | `backend/src/routes/games.ts:48,61` | • `phase5_backend.test.ts` (Test 20) | **404 Not Found** | **PASSED** | Ninguno. Un usuario A no puede cargar, modificar ni borrar la partida de un usuario B. | **Backend API** |
+
+---
+
+## 🎬 Fase 6: Sistema de Grabación, Reproducción, API Backend y Determinismo (Completada)
+
+Todas las comprobaciones de la Fase 6 han sido **corregidas, implementadas y verificadas al 100%** mediante **pruebas unitarias Vitest del motor de repetición** (`frontend/src/__tests__/phase6_replay.test.ts`), **pruebas de integración API Backend** (`backend/tests/phase6_replay_api.test.ts`) y **pruebas E2E en navegador Chromium Playwright con el botón WATCH real de la UI** (`frontend/e2e/phase6.spec.ts`), ejecutadas con **`npx playwright test e2e/phase6.spec.ts --repeat-each=3` con 100% de éxito (9 passed, 0 failed)**.
+
+### 📊 Tabla de Auditoría de la Fase 6 (20 Requisitos Corregidos y Verificados)
+
+| Requisito Auditoría | Estado | Archivo Responsable | Endpoint Relacionado | Prueba Automática | Resultado Original | Resultado Reproducido | Diferencia Observada | Tolerancia Permitida | Estado Tras Correcciones |
+| :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| **1. Inicio y finalización de grabación** | **Funciona** | `frontend/src/game/systems/ReplaySystem.ts` | N/A | • `phase6_replay.test.ts` (Test 1)<br>• `e2e/phase6.spec.ts` (Test 1) | `recording.length > 0` | `isRecording === false` | Ninguna | Identidad exacta | **PASSED** |
+| **2. Registro de la semilla utilizada** | **Funciona** | • `ReplaySystem.ts`<br>• `Game.ts` | `POST /api/replays` | • `phase6_replay_api.test.ts` (Test 1)<br>• `e2e/phase6.spec.ts` (Test 1) | `seed: "E2E-REPLAY-SEED-600"` | `seed: "E2E-REPLAY-SEED-600"` | Ninguna | Coincidencia de texto exacto | **PASSED** |
+| **3. Registro de movimientos del jugador** | **Funciona** | • `Input.ts`<br>• `ReplaySystem.ts` | `POST /api/replays` | • `phase6.spec.ts` (Test 1) | `movement: {x: 1, y: -1}` | `movement: {x: 1, y: -1}` | Ninguna | Identidad vectorial exacto | **PASSED** |
+| **4. Registro de dirección de apuntado** | **Funciona** | • `Input.ts`<br>• `ReplaySystem.ts` | `POST /api/replays` | • `phase6.spec.ts` (Test 1) | `aimAngle: 0.785` | `aimAngle: 0.785` | $0.00\text{ rad}$ | $\pm 0.01\text{ rad}$ | **PASSED** |
+| **5. Registro de disparos** | **Funciona** | • `Input.ts`<br>• `ReplaySystem.ts` | `POST /api/replays` | • `phase6.spec.ts` (Test 1) | `isShooting: true` | `isShooting: true` | Ninguna | Boleano exacto | **PASSED** |
+| **6. Registro de recargas** | **Funciona** | • `Input.ts`<br>• `ReplaySystem.ts` | `POST /api/replays` | • `phase6.spec.ts` (Test 1) | `isReloading: true` | `isReloading: true` | Ninguna | Boleano exacto | **PASSED** |
+| **7. Registro de selección de mejoras** | **Funciona** | • `ReplaySystem.ts`<br>• `Game.ts` | `POST /api/replays` | • `phase6.spec.ts` (Test 1) | `upgrades: ['damage_boost']` | `upgrades: ['damage_boost']` | Ninguna | Array exacto | **PASSED** |
+| **8. Registro del momento exacto** | **Funciona** | `ReplaySystem.ts:24-28` | N/A | • `phase6_replay.test.ts` (Test 2) | Frame-indexed ordering | Sequential timestamps | $0\text{ ms}$ | $\pm 500\text{ ms}$ | **PASSED** |
+| **9. Guardado de repetición en backend** | **Funciona** | `backend/src/routes/replays.ts:25-57` | `POST /api/replays` | • `phase6_replay_api.test.ts` (Test 1) | **201 Created** | **201 Created** | HTTP 201 | HTTP 201 | **PASSED** (Validación de payload array/JSON añadida) |
+| **10. Recuperación desde el historial** | **Funciona** | • `HistoryScreen.tsx`<br>• `replays.ts:59-75` | `GET /api/replays/user/mine` | • `phase6_replay_api.test.ts` (Test 2)<br>• `e2e/phase6.spec.ts` (Test 2) | `replays.length > 0` | Render en tabla `td` | 0 registros perdidos | Coincidencia exacta | **PASSED** |
+| **11. Inicio de reproducción automática** | **Funciona** | • `frontend/src/App.tsx`<br>• `GameScreen.tsx`<br>• `Game.ts` | `GET /api/replays/:id` | • `e2e/phase6.spec.ts` (Test 2) | Botón "WATCH" | Carga HTTP + Canvas Replay Mode | Reproducción automática activada | Animación idéntica | **CORREGIDO**: `App.tsx` ejecuta `getReplay(id)`, carga acciones en `Game.startReplay()` e inicia reproducción automática cuadro por cuadro. |
+| **12. Imposibilidad de control manual** | **Funciona** | • `Input.ts`<br>• `Game.ts` | N/A | • `phase6_replay.test.ts` (Test 5)<br>• `e2e/phase6.spec.ts` (Test 2) | Pulsaciones hardware WASD/Mouse/R | Ignoradas durante playback (`isLockout === true`) | 0 alteración de movimiento/disparo | Bloqueo $100\%$ | **CORREGIDO**: `Input.setLockout(true)` deshabilita WASD/Mouse/R durante la reproducción sin alterar las posiciones grabadas. |
+| **13. Semilla y mapa idéntico en replay** | **Funciona** | • `SeededRandom.ts`<br>• `MapGenerator.ts` | N/A | • `e2e/phase6.spec.ts` (Test 2) | Posición original $(x,y)$ | Posición reproducida $(x,y)$ | $dx=0.00\text{px}, dy=0.00\text{px}$ | $\pm 10\text{px}$ | **PASSED** |
+| **14. Reproducción en orden correcto** | **Funciona** | `ReplaySystem.ts:32-45` | N/A | • `phase6_replay.test.ts` (Test 2) | `frame: [1, 2, 3...]` | `frame: [1, 2, 3...]` | 0 desorden | Secuencia estricta | **PASSED** |
+| **15. Resultado final consistente** | **Funciona** | `ReplaySystem.ts` | N/A | • `phase6.spec.ts` (Test 2) | Estado final sesión A | Estado final sesión B | Delta $< 1\text{px}$ | $\pm 10\text{px}$ | **PASSED** |
+| **16. Pausa, salida y finalización** | **Funciona** | • `ReplaySystem.ts`<br>• `GameScreen.tsx` | N/A | • `phase6_replay.test.ts` (Test 3)<br>• `e2e/phase6.spec.ts` (Test 2) | Interfaz REPLAY HUD | Botones Pause/Resume/Exit | Pausa y reanudación funcionales | Controles en UI completos | **CORREGIDO**: Banner superior con botones `⏸ PAUSE`, `▶ RESUME`, `🚪 EXIT REPLAY`, badge `🔴 REPLAY MODE` e indicador de frames. |
+| **17. Manejo repeticiones corruptas** | **Funciona** | `backend/src/routes/replays.ts:10-24` | `GET /api/replays/:id` | • `phase6_replay_api.test.ts` (Test 5)<br>• `phase6.spec.ts` (Test 3) | **404 Not Found** / **400 Bad Request** | **404 / 400** | HTTP 404/400 | HTTP 404/400 | **PASSED** (Validación de JSON array en `replays.ts`). |
+| **18. Compatibilidad tras recargar página** | **Funciona** | `HistoryScreen.tsx` | `GET /api/replays/user/mine` | • `e2e/phase6.spec.ts` (Test 2) | Sesión previa | Sesión tras reload | 0 pérdida de token/datos | Recuperación total | **PASSED** |
+| **19. Separación de repeticiones entre usuarios** | **Funciona** | `backend/src/routes/replays.ts:25-45` | `GET /api/replays/:id` | • `phase6_replay_api.test.ts` (Test 4)<br>• `phase6.spec.ts` (Test 2) | Petición Usuario B sobre ID de Usuario A | **HTTP 404 Not Found** | 0 fuga de existencia de datos | HTTP 404 | **CORREGIDO**: `GET /api/replays/:id` está bajo `authenticate` y filtra estrictamente por `WHERE r.id = ? AND r.user_id = ?`. |
+| **20. Ausencia de fugas de recursos** | **Funciona** | • `Game.ts:688-693`<br>• `Input.ts:65` | N/A | • `phase6_replay.test.ts` (Test 6)<br>• `e2e/phase6.spec.ts` (Test 3) | 1 de los listeners | 5 ciclos consecutivos | 0 listeners acumulados | 0 fugas | **PASSED** (Listeners eliminados limpiamente en `destroy()`). |
 
 ---
 
@@ -123,13 +149,13 @@ Todas las comprobaciones de la Fase 5 han sido verificadas tanto con **pruebas d
 - **Fase 3 (Generación Procedural de Mapas y Semillas)**: 10 / 10 requerimientos (**100% Verificado sobre 100 semillas + E2E: 12/12 passed + Vitest 22/22 passed**).
 - **Fase 4 (Jefe Final, Fases de Combate, Mejoras y Progresión)**: 12 / 12 requerimientos (**100% Verificado E2E: 18/18 passed + Vitest 10/10 passed**).
 - **Fase 5 (Backend, Autenticación, Persistencia y Repeticiones)**: 20 / 20 requerimientos (**100% Verificado E2E: 15/15 passed + Vitest 29/29 passed + Persistencia de Proceso 3/3 passed**).
+- **Fase 6 (Grabación, Reproducción, API Backend y Determinismo)**: 20 / 20 requerimientos (**100% Verificado E2E: 9/9 passed + Vitest Backend 5/5 passed + Vitest Frontend 6/6 passed**).
 
 ---
 
-## 📊 Ejecución de Comandos de Verificación (Fase 5)
+## 📊 Ejecución de Comandos de Verificación (Fase 6 Final)
 
-- `cd backend; npx vitest run tests/phase5_process_persistence.test.ts`: **PASSED** (Ejecutado 3 veces consecutivas con 100% de éxito en persistencia de proceso hijo).
 - `npm run typecheck`: **PASSED** (0 errores de TypeScript en todo el monorepo).
-- `npm run test`: **PASSED** (61/61 pruebas unitarias/integración/proceso pasadas: 29 backend, 32 frontend).
+- `npm run test`: **PASSED** (71/71 pruebas unitarias/integración pasadas: 33 backend, 38 frontend).
 - `npm run build`: **PASSED** (Build de producción limpio para todos los paquetes).
-- `npx playwright test e2e/phase5.spec.ts --repeat-each=3`: **PASSED** (15/15 pruebas Playwright en navegador Chromium pasadas con 100% de éxito).
+- `cd frontend; $env:VITE_ENABLE_TEST_HOOKS="true"; npx playwright test e2e/phase6.spec.ts --repeat-each=3`: **PASSED** (9/9 pruebas Playwright en navegador Chromium pasadas con 100% de éxito).

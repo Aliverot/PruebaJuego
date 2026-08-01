@@ -7,7 +7,9 @@ import { LeaderboardScreen } from './screens/LeaderboardScreen';
 import { HistoryScreen } from './screens/HistoryScreen';
 import { useGameSettings } from './hooks/useGameSettings';
 import { useNotification } from './hooks/useNotification';
-import { getStoredUser, logout } from './services/api';
+import { getStoredUser, logout, getReplay } from './services/api';
+import type { ReplayFrame } from './game/systems/ReplaySystem';
+import type { UpgradeType } from './game/systems/UpgradeSystem';
 
 type ScreenState = 'menu' | 'auth' | 'game' | 'settings' | 'leaderboard' | 'history';
 
@@ -15,6 +17,10 @@ interface GameConfig {
   seed: string;
   isNewGame: boolean;
   savedState?: Record<string, unknown>;
+  isReplayMode?: boolean;
+  replayFrames?: ReplayFrame[];
+  replayUpgrades?: UpgradeType[];
+  replayDifficulty?: 'easy' | 'normal' | 'hard';
 }
 
 export function App() {
@@ -32,8 +38,38 @@ export function App() {
   }, []);
 
   const handleStartGame = (seed: string, isNewGame: boolean, savedState?: Record<string, unknown>) => {
-    setGameConfig({ seed, isNewGame, savedState });
+    setGameConfig({ seed, isNewGame, savedState, isReplayMode: false });
     setCurrentScreen('game');
+  };
+
+  const handleWatchReplay = async (replayId: number) => {
+    try {
+      const replay = await getReplay(replayId);
+      let frames: ReplayFrame[] = [];
+      let upgrades: UpgradeType[] = [];
+      try {
+        frames = typeof replay.actions === 'string' ? JSON.parse(replay.actions) : (replay.actions || []);
+      } catch {
+        frames = [];
+      }
+      try {
+        upgrades = typeof replay.upgrades === 'string' ? JSON.parse(replay.upgrades) : (replay.upgrades || []);
+      } catch {
+        upgrades = [];
+      }
+
+      setGameConfig({
+        seed: (replay.seed as string) || 'REPLAY-SEED',
+        isNewGame: false,
+        isReplayMode: true,
+        replayFrames: frames,
+        replayUpgrades: upgrades,
+        replayDifficulty: (replay.difficulty as any) || 'normal',
+      });
+      setCurrentScreen('game');
+    } catch {
+      showNotification('error', 'Failed to load replay');
+    }
   };
 
   const renderScreen = () => {
@@ -64,12 +100,15 @@ export function App() {
         return (
           <GameScreen
             seed={gameConfig?.seed || String(Date.now())}
-            difficulty={settings.difficulty}
+            difficulty={gameConfig?.replayDifficulty || settings.difficulty}
             isLoadedGame={!gameConfig?.isNewGame}
             savedState={gameConfig?.savedState}
+            isReplayMode={!!gameConfig?.isReplayMode}
+            replayFrames={gameConfig?.replayFrames}
+            replayUpgrades={gameConfig?.replayUpgrades}
             user={user}
             settings={settings}
-            onBackToMenu={() => setCurrentScreen('menu')}
+            onBackToMenu={() => setCurrentScreen(gameConfig?.isReplayMode ? 'history' : 'menu')}
             showNotification={showNotification}
           />
         );
@@ -92,9 +131,7 @@ export function App() {
           <HistoryScreen
             user={user}
             onBack={() => setCurrentScreen('menu')}
-            onWatchReplay={(id) => {
-              console.log('Watch replay', id);
-            }}
+            onWatchReplay={handleWatchReplay}
           />
         );
       default:

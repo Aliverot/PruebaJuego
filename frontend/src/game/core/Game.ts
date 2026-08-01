@@ -21,7 +21,7 @@ import { SoundManager } from '../effects/SoundManager';
 import { CollisionSystem } from '../systems/CollisionSystem';
 import { UpgradeSystem } from '../systems/UpgradeSystem';
 import type { UpgradeType } from '../systems/UpgradeSystem';
-import { ReplaySystem } from '../systems/ReplaySystem';
+import { ReplaySystem, ReplayFrame } from '../systems/ReplaySystem';
 
 const TILE_COLORS: Record<number, string> = {
   [TileType.WALL]: '#1a1a2e',
@@ -63,6 +63,9 @@ export class Game {
   public appliedUpgrades: UpgradeType[] = [];
   public gameState: 'playing' | 'levelComplete' | 'victory' | 'defeat' = 'playing';
 
+  // Replay mode flags
+  public isReplayMode = false;
+
   // Level-specific
   private currentRoom: Room | null = null;
   private roomCleared = new Set<number>();
@@ -76,6 +79,7 @@ export class Game {
   public onLevelComplete?: (upgrades: UpgradeType[]) => void;
   public onPlayerDeath?: () => void;
   public onBossDefeated?: () => void;
+  public onReplayFinished?: () => void;
 
   // Difficulty multipliers
   private difficultyMult: { enemyHealth: number; enemyDamage: number; enemySpeed: number };
@@ -196,8 +200,20 @@ export class Game {
 
   public init(): void {
     this.startTime = Date.now();
-    this.replaySystem.startRecording();
+    if (!this.isReplayMode) {
+      this.replaySystem.startRecording();
+    }
     this.loop.start();
+  }
+
+  public startReplay(frames: ReplayFrame[], upgrades: UpgradeType[] = []): void {
+    this.isReplayMode = true;
+    this.input.setLockout(true);
+    this.replaySystem.loadRecording(frames);
+    this.replaySystem.startPlayback();
+    
+    // Apply upgrades recorded
+    upgrades.forEach(u => this.applyUpgrade(u));
   }
 
   public update(dt: number): void {
@@ -206,8 +222,22 @@ export class Game {
     // Cap dt to prevent physics issues
     dt = Math.min(dt, 0.05);
 
-    // Record input for replay
-    this.replaySystem.recordFrame(this.loop.frameCount, this.input.getSnapshot());
+    if (this.isReplayMode) {
+      // Replay mode input handling
+      if (this.replaySystem.isPlaybackPausedState()) return;
+
+      const playbackSnapshot = this.replaySystem.getPlaybackInput(this.loop.frameCount);
+      if (playbackSnapshot) {
+        this.input.applySnapshot(playbackSnapshot);
+      }
+
+      if (this.replaySystem.isPlaybackComplete(this.loop.frameCount)) {
+        this.onReplayFinished?.();
+      }
+    } else {
+      // Normal game mode input recording
+      this.replaySystem.recordFrame(this.loop.frameCount, this.input.getSnapshot());
+    }
 
     // Update player
     this.player.updatePlayer(dt, this.input, this.tileMap, (x, y) => this.camera.screenToWorld(x, y));
@@ -356,8 +386,6 @@ export class Game {
   }
 
   private checkLevelCompletion(): void {
-    // For levels < 10: level is complete when all enemies are dead
-    // For level 10: level is complete when boss is defeated
     const allEnemiesDead = this.enemies.every(e => !e.active);
 
     if (this.currentLevel >= 10) {
@@ -372,10 +400,11 @@ export class Game {
         this.gameState = 'levelComplete';
         this.soundManager.play('levelComplete');
 
-        // Generate upgrade options
-        const upgradeRng = new SeededRandom(this.seed + ':upgrade:' + this.currentLevel);
-        const upgrades = UpgradeSystem.getRandomUpgrades(upgradeRng, 3, this.appliedUpgrades);
-        this.onLevelComplete?.(upgrades);
+        if (!this.isReplayMode) {
+          const upgradeRng = new SeededRandom(this.seed + ':upgrade:' + this.currentLevel);
+          const upgrades = UpgradeSystem.getRandomUpgrades(upgradeRng, 3, this.appliedUpgrades);
+          this.onLevelComplete?.(upgrades);
+        }
       }
     }
   }
@@ -414,7 +443,6 @@ export class Game {
     this.player.upgrades = UpgradeSystem.applyUpgrade(this.player.upgrades, type);
     this.appliedUpgrades.push(type);
 
-    // If health upgrade, restore some health
     if (type === 'health_up') {
       this.player.maxHealth = this.player.getMaxHealth();
       this.player.heal(30);
@@ -447,15 +475,13 @@ export class Game {
     for (let ty = startTileY; ty < endTileY; ty++) {
       for (let tx = startTileX; tx < endTileX; tx++) {
         const tile = this.tileMap.getTile(tx, ty);
-        if (tile === TileType.WALL) continue; // Don't render walls as open space
+        if (tile === TileType.WALL) continue;
 
         const screen = cam.worldToScreen(tx * ts, ty * ts);
 
-        // Floor
         ctx.fillStyle = TILE_COLORS[tile] || TILE_COLORS[TileType.FLOOR];
         ctx.fillRect(screen.x, screen.y, ts, ts);
 
-        // Add subtle grid lines
         ctx.strokeStyle = 'rgba(255,255,255,0.03)';
         ctx.strokeRect(screen.x, screen.y, ts, ts);
       }
@@ -467,7 +493,6 @@ export class Game {
         const tile = this.tileMap.getTile(tx, ty);
         if (tile !== TileType.WALL) continue;
 
-        // Only render wall if adjacent to a non-wall
         const hasFloorNeighbor = !this.tileMap.isWall(tx-1, ty) || !this.tileMap.isWall(tx+1, ty) ||
                                   !this.tileMap.isWall(tx, ty-1) || !this.tileMap.isWall(tx, ty+1);
         if (!hasFloorNeighbor) continue;
@@ -476,12 +501,10 @@ export class Game {
         ctx.fillStyle = TILE_COLORS[TileType.WALL];
         ctx.fillRect(screen.x, screen.y, ts, ts);
 
-        // Wall edge highlight
         ctx.strokeStyle = WALL_BORDER_COLOR;
         ctx.lineWidth = 1;
         ctx.strokeRect(screen.x, screen.y, ts, ts);
 
-        // Top highlight for 3D effect
         if (!this.tileMap.isWall(tx, ty - 1)) {
           ctx.fillStyle = 'rgba(100,100,160,0.2)';
           ctx.fillRect(screen.x, screen.y, ts, 3);
@@ -510,14 +533,12 @@ export class Game {
       ctx.globalAlpha = 0.9;
       ctx.fillRect(screen.x, screen.y, item.width, item.height);
 
-      // Item glow
       ctx.globalAlpha = 0.15;
       ctx.fillStyle = item.getColor();
       ctx.beginPath();
       ctx.arc(screen.x + item.width/2, screen.y + item.height/2, 12, 0, Math.PI * 2);
       ctx.fill();
 
-      // Label
       ctx.globalAlpha = 1;
       ctx.fillStyle = '#fff';
       ctx.font = '10px "Share Tech Mono", monospace';
@@ -530,16 +551,13 @@ export class Game {
       if (!enemy.active) continue;
       const screen = cam.worldToScreen(enemy.x - enemy.width/2, enemy.y - enemy.height/2);
 
-      // Enemy body
       ctx.fillStyle = enemy.color;
       ctx.fillRect(screen.x, screen.y, enemy.width, enemy.height);
 
-      // Enemy border
       ctx.strokeStyle = 'rgba(255,255,255,0.2)';
       ctx.lineWidth = 1;
       ctx.strokeRect(screen.x, screen.y, enemy.width, enemy.height);
 
-      // Health bar
       if (enemy.health < enemy.maxHealth) {
         const barWidth = enemy.width;
         const barHeight = 3;
@@ -551,7 +569,6 @@ export class Game {
         ctx.fillRect(screen.x, barY, barWidth * healthPercent, barHeight);
       }
 
-      // Boss indicator
       if (enemy instanceof BossEnemy) {
         ctx.strokeStyle = enemy.phase === 1 ? '#ff0000' : enemy.phase === 2 ? '#ff6600' : '#ff00ff';
         ctx.lineWidth = 2;
@@ -563,7 +580,6 @@ export class Game {
     for (const proj of this.projectiles) {
       if (!proj.active) continue;
 
-      // Trail
       ctx.globalAlpha = 0.3;
       for (let i = 0; i < proj.trail.length; i++) {
         const t = proj.trail[i];
@@ -574,12 +590,10 @@ export class Game {
       }
       ctx.globalAlpha = 1;
 
-      // Projectile
       const pScreen = cam.worldToScreen(proj.x - 2, proj.y - 2);
       ctx.fillStyle = proj.owner === 'player' ? (proj.isCrit ? '#ffff00' : '#00ffff') : '#ff4444';
       ctx.fillRect(pScreen.x, pScreen.y, 4, 4);
 
-      // Glow
       ctx.globalAlpha = 0.3;
       ctx.beginPath();
       ctx.arc(pScreen.x + 2, pScreen.y + 2, 6, 0, Math.PI * 2);
@@ -591,16 +605,13 @@ export class Game {
     // Render player
     const playerScreen = cam.worldToScreen(this.player.x - this.player.width/2, this.player.y - this.player.height/2);
 
-    // Invincibility flash
     if (this.player.invincibilityTimer > 0 && Math.floor(this.player.invincibilityTimer * 10) % 2 === 0) {
       ctx.globalAlpha = 0.5;
     }
 
-    // Player body
     ctx.fillStyle = '#00ff88';
     ctx.fillRect(playerScreen.x, playerScreen.y, this.player.width, this.player.height);
 
-    // Player direction indicator (aim line)
     ctx.globalAlpha = 0.6;
     ctx.strokeStyle = '#00ffff';
     ctx.lineWidth = 1;
@@ -637,13 +648,11 @@ export class Game {
     const mapX = this.canvas.width - mapWidth - 16;
     const mapY = 16;
 
-    // Background
     ctx.fillStyle = 'rgba(0,0,0,0.7)';
     ctx.fillRect(mapX - 2, mapY - 2, mapWidth + 4, mapHeight + 4);
     ctx.strokeStyle = 'rgba(0,240,255,0.3)';
     ctx.strokeRect(mapX - 2, mapY - 2, mapWidth + 4, mapHeight + 4);
 
-    // Tiles
     const tileScaleX = mapWidth / this.tileMap.width;
     const tileScaleY = mapHeight / this.tileMap.height;
 
@@ -665,7 +674,6 @@ export class Game {
       }
     }
 
-    // Player dot
     const px = mapX + (this.player.x / TileMap.TILE_SIZE) * tileScaleX;
     const py = mapY + (this.player.y / TileMap.TILE_SIZE) * tileScaleY;
     ctx.fillStyle = '#00ff88';
@@ -673,7 +681,6 @@ export class Game {
     ctx.arc(px, py, 3, 0, Math.PI * 2);
     ctx.fill();
 
-    // Enemy dots
     for (const enemy of this.enemies) {
       if (!enemy.active) continue;
       const ex = mapX + (enemy.x / TileMap.TILE_SIZE) * tileScaleX;
@@ -686,6 +693,8 @@ export class Game {
   }
 
   public destroy(): void {
+    this.replaySystem.stopPlayback();
+    this.replaySystem.stopRecording();
     this.loop.stop();
     this.soundManager.destroy();
     this.input.destroy();

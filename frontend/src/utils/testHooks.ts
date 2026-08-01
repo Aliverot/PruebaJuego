@@ -83,6 +83,45 @@ export function registerTestHooks(game: Game, setScreenState?: (state: any) => v
   (window as any).__TEST_APPLY_UPGRADE__ = (type: UpgradeType) => {
     game.applyUpgrade(type);
   };
+
+  (window as any).__TEST_GET_REPLAY_DATA__ = () => {
+    return {
+      seed: game.seed,
+      recording: game.replaySystem.getRecording(),
+      player: {
+        x: game.player.x,
+        y: game.player.y,
+        health: game.player.health,
+        ammo: game.player.weapon.ammo,
+      },
+      score: game.score,
+      level: game.currentLevel,
+      upgrades: [...game.appliedUpgrades],
+      won: game.gameState === 'victory',
+    };
+  };
+
+  (window as any).__TEST_LOAD_REPLAY__ = (frames: any[]) => {
+    game.replaySystem.loadRecording(frames);
+    game.replaySystem.startPlayback();
+  };
+
+  (window as any).__TEST_GET_GAME_STATE__ = () => {
+    return {
+      seed: game.seed,
+      level: game.currentLevel,
+      score: game.score,
+      player: {
+        x: game.player.x,
+        y: game.player.y,
+        health: game.player.health,
+        ammo: game.player.weapon.ammo,
+      },
+      upgrades: [...game.appliedUpgrades],
+      gameState: game.gameState,
+      mapHash: game.mapData ? `${game.mapData.width}x${game.mapData.height}_${game.mapData.rooms.length}` : '',
+    };
+  };
 }
 
 export function unregisterTestHooks(): void {
@@ -97,6 +136,9 @@ export function unregisterTestHooks(): void {
   delete (window as any).__TEST_TRIGGER_LEVEL_COMPLETE__;
   delete (window as any).__TEST_TRIGGER_VICTORY__;
   delete (window as any).__TEST_APPLY_UPGRADE__;
+  delete (window as any).__TEST_GET_REPLAY_DATA__;
+  delete (window as any).__TEST_LOAD_REPLAY__;
+  delete (window as any).__TEST_GET_GAME_STATE__;
   delete (window as any).__TEST_RANGED__;
   delete (window as any).__TEST_COWARD__;
   delete (window as any).__TEST_CHASE_ENEMY__;
