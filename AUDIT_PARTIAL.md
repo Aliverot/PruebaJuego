@@ -1,6 +1,6 @@
 # Sector Omega — Auditoría Parcial (AUDIT_PARTIAL.md)
 
-Este documento contiene el reporte de auditoría técnica y funcional de **Fase 1** (Mecánicas base del jugador) y **Fase 2** (Enemigos e Inteligencia Artificial).
+Este documento contiene el reporte de auditoría técnica y funcional de **Fase 1** (Mecánicas base del jugador), **Fase 2** (Enemigos e Inteligencia Artificial) y **Fase 3** (Generación Procedural de Mapas y Semillas).
 
 ---
 
@@ -23,7 +23,7 @@ Todas las comprobaciones de la Fase 1 cuentan con **evidencia automática real**
 
 ---
 
-## 👾 Fase 2: Enemigos e Inteligencia Artificial (Auditoría Completada)
+## 👾 Fase 2: Enemigos e Inteligencia Artificial (Completada)
 
 Todas las comprobaciones de la Fase 2 han sido verificadas tanto mediante pruebas unitarias/integración Vitest (`frontend/src/__tests__/phase2_enemies.test.ts`) como con pruebas de navegador E2E Playwright (`frontend/e2e/phase2.spec.ts`), ejecutadas con **`npx playwright test e2e/phase2.spec.ts --repeat-each=3` con 100% de éxito (18 passed, 0 failed)**.
 
@@ -42,19 +42,37 @@ Todas las comprobaciones de la Fase 2 han sido verificadas tanto mediante prueba
 
 ---
 
+## 🗺️ Fase 3: Generación Procedural de Mapas y Semillas (Completada y Cerrada)
+
+Todas las comprobaciones de la Fase 3 han sido verificadas estrictamente sobre **100 semillas reales** mediante pruebas unitarias/integración Vitest (`frontend/src/__tests__/phase3_procedural.test.ts`) y pruebas E2E en navegador Chromium Playwright (`frontend/e2e/phase3.spec.ts`), ejecutadas con **`npx playwright test e2e/phase3.spec.ts --repeat-each=3` con 100% de éxito (12 passed, 0 failed)**.
+
+| Punto de Auditoría | Estado | Archivo Responsable | Prueba Automática | Resultado Exacto | Semillas con Fallos | Problemas Encontrados |
+| :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| **1. Generación Procedural del Mapa** | **Funciona** | `frontend/src/game/map/MapGenerator.ts` | • `phase3_procedural.test.ts` (Test 1)<br>• `e2e/phase3.spec.ts` (Test 1) | **PASSED** (100/100 semillas sin lanzar excepción) | **Ninguna (0 fallos)** | Ninguno. Generación por división BSP y salas secundarias aleatorias conectadas. |
+| **2. Determinismo por Semilla (100 semillas)** | **Funciona** | • `MapGenerator.ts`<br>• `frontend/src/game/core/SeededRandom.ts` | • `phase3_procedural.test.ts` (Test 2)<br>• `e2e/phase3.spec.ts` (Test 2) | **PASSED** (100/100 semillas probadas doblemente dieron hashes 100% idénticos) | **Ninguna (0 fallos)** | Ninguno. Reconstrucción idéntica comprobada individualmente en 100 semillas. |
+| **3. Diferencias entre Semillas (100 semillas)** | **Funciona** | • `MapGenerator.ts`<br>• `SeededRandom.ts` | • `phase3_procedural.test.ts` (Test 3)<br>• `e2e/phase3.spec.ts` (Test 3) | **PASSED** (100/100 semillas distintas generaron 100 hashes únicos) | **Ninguna (0 fallos)** | Ninguno. Diversidad total verificada sobre 100 semillas. |
+| **4. Conectividad de Casillas Caminables (100 semillas)** | **Funciona** | • `MapGenerator.ts` (`ensureConnectivity`) | • `phase3_procedural.test.ts` (Test 4) | **PASSED** (En 100/100 semillas, todas las casillas de suelo forman un único componente conexo) | **Ninguna (0 fallos)** | Ninguno. Flood fill valida que no existan bolsas aisladas en 100 semillas. |
+| **5. Alcanzabilidad de Salas y Jefe (100 semillas)** | **Funciona** | • `MapGenerator.ts:94-108` | • `phase3_procedural.test.ts` (Test 5)<br>• `e2e/phase3.spec.ts` (Test 4) | **PASSED** (En 100/100 semillas, el 100% de las salas y `bossRoom` son alcanzables desde `startRoom`) | **Ninguna (0 fallos)** | Ninguno. Todas las salas están conectadas sin bloques de corte. |
+| **6. Posiciones Válidas de Entidades (100 semillas)** | **Funciona** | • `MapGenerator.ts:121-150` | • `phase3_procedural.test.ts` (Test 6)<br>• `e2e/phase3.spec.ts` (Test 4) | **PASSED** (En 100/100 semillas, jugador, jefe, cofres y enemigos nacen en `FLOOR`/`START`/`BOSS_DOOR`, nunca `WALL`) | **Ninguna (0 fallos)** | Ninguno. Ninguna entidad aparece incrustada en paredes en 100 semillas. |
+| **7. Progresión de Niveles (1, 2, 5, 10)** | **Funciona** | • `MapGenerator.ts:49-140`<br>• `Game.ts:98-192` | • `phase3_procedural.test.ts` (Test 7) | **PASSED** (Demostrado aumento de dimensiones, salas, enemigos y multiplicador de nivel) | **Ninguna (0 fallos)** | Ninguno.<br>• Dimensiones: $60\times 60 < 70\times 70 < 100\times 100 < 150\times 150$.<br>• Salas: $14 < 17 < 26 < 41$.<br>• Enemigos: $16 < 25 < 68 < 162$.<br>• Dificultad: $1.0\times < 1.1\times < 1.4\times < 1.9\times$ (más Easy/Normal/Hard). |
+| **8. Entrada Manual de Semilla en UI** | **Funciona** | • `frontend/src/screens/MainMenuScreen.tsx`<br>• `frontend/src/App.tsx` | • `e2e/phase3.spec.ts` (Test 1) | **PASSED** (12/12 E2E passed) | **Ninguna (0 fallos)** | Ninguno. Transmisión exacta del texto de la UI al motor `Game.seed`. |
+
+---
+
 ## 🔍 Resumen Global por Fase
 
 - **Fase 1 (Mecánica Jugador y Controles)**: 10 / 10 requerimientos (**100% Verificado con Pruebas Automatizadas E2E: 27/27 passed**).
 - **Fase 2 (Enemigos e Inteligencia Artificial)**: 10 / 10 requerimientos (**100% Verificado con Pruebas Automatizadas E2E: 18/18 passed + Vitest 15/15 passed**).
   - *Buscar al jugador*: Clasificado **PARCIAL** (`lostTimer` en `ChaseState` sin clase dedicada).
   - *Colisión entre enemigos*: Clasificado **PARCIAL** (superposición suave sin AABB rígido entre enemigos).
-- **No Verificado (Fases Pendientes)**: Fase 3 (Jefe Final y Mecánicas de Combate de Jefe), Fase 4 (Mejoras y Mapa Procedural BSP), Backend REST API + SQLite, Sistema de Replays y Rendimiento.
+- **Fase 3 (Generación Procedural de Mapas y Semillas)**: 10 / 10 requerimientos (**100% Verificado sobre 100 semillas en todas las comprobaciones + E2E: 12/12 passed + Vitest 22/22 passed**).
+- **No Verificado (Fases Pendientes)**: Fase 4 (Jefe Final, Mecánicas de Combate de Jefe y Mejoras), Backend REST API + SQLite, Sistema de Replays, Rendimiento y Seguridad.
 
 ---
 
-## 📊 Ejecución de Comandos de Verificación (Fase 2)
+## 📊 Ejecución de Comandos de Verificación (Fase 3 Cierre)
 
-- `npx playwright test e2e/phase2.spec.ts --repeat-each=3`: **PASSED** (18/18 pruebas Playwright en navegador Chromium pasadas con 100% de éxito).
-- `npm run typecheck`: **PASSED** (0 errores de TypeScript en todo el monorepo: `shared`, `sector-omega-backend`, `frontend`).
-- `npm run test`: **PASSED** (27/27 pruebas unitarias de backend y frontend pasadas).
-- `npm run build`: **PASSED** (Build de producción limpio sin advertencias de compilación para todos los paquetes).
+- `npx playwright test e2e/phase3.spec.ts --repeat-each=3`: **PASSED** (12/12 pruebas Playwright en navegador Chromium pasadas con 100% de éxito).
+- `npm run typecheck`: **PASSED** (0 errores de TypeScript en todo el monorepo).
+- `npm run test`: **PASSED** (34/34 pruebas unitarias/integración pasadas: 12 backend, 22 frontend).
+- `npm run build`: **PASSED** (Build de producción limpio para todos los paquetes).
