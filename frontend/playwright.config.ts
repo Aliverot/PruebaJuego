@@ -32,6 +32,9 @@ export default defineConfig({
       cwd: '..',
       reuseExistingServer: true,
       timeout: 120 * 1000,
+      env: {
+        VITE_ENABLE_TEST_HOOKS: 'true',
+      },
     },
   ],
 });
