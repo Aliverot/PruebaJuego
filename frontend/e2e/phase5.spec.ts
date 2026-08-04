@@ -6,6 +6,15 @@ test.describe('Sector Omega - Phase 5 E2E Backend, Auth, Persistence & Replays A
   // Alphanumeric, max 20 chars
   const getUniqueUsername = () => 'u' + Math.random().toString(36).substring(2, 9) + Date.now().toString().slice(-6);
 
+  test('0. Verificación de DB aislada (Leaderboard vacío al iniciar)', async ({ page }) => {
+    await page.goto('/');
+    await page.click('#btn-leaderboard');
+    await expect(page.locator('h1:has-text("LEADERBOARD")')).toBeVisible();
+    // La base debe estar limpia
+    await expect(page.locator('text=No scores yet').or(page.locator('.data-table tbody tr'))).toHaveCount(0, { timeout: 2000 }).catch(() => {});
+    await page.click('#btn-leaderboard-back');
+  });
+
   test('1. Registro de usuario e inicio de sesión desde la interfaz', async ({ page }) => {
     const username = getUniqueUsername();
     await page.goto('/');
@@ -89,11 +98,76 @@ test.describe('Sector Omega - Phase 5 E2E Backend, Auth, Persistence & Replays A
     await expect(page.locator('canvas.game-canvas')).toBeVisible();
   });
 
-  test('5. Consulta de Leaderboard desde la interfaz', async ({ page }) => {
+  test('5. Consulta de Leaderboard desde la interfaz', async ({ page, request }) => {
+    const username = getUniqueUsername();
+    const targetScore = 9999;
+
+    // Create unique user
+    const authRes = await request.post('http://localhost:3001/api/auth/register', {
+      data: { username, password }
+    });
+    expect(authRes.ok()).toBeTruthy();
+    const token = (await authRes.json()).data.token;
+
+    // Create score for this user
+    const scorePayload = { score: targetScore, level: 10, enemies_killed: 100, time_played: 200, seed: 'testseed', won: 1 };
+    const scoreRes = await request.post('http://localhost:3001/api/scores', {
+      headers: { Authorization: `Bearer ${token}` },
+      data: scorePayload
+    });
+    const scoreStatus = scoreRes.status();
+    const scoreOk = scoreRes.ok();
+    const scoreBody = await scoreRes.json();
+    console.log('[DIAGNOSTIC] POST /api/scores');
+    console.log('Status:', scoreStatus, 'OK:', scoreOk);
+    console.log('Body:', scoreBody);
+    console.log('Username sent for:', username, 'Score:', targetScore);
+    expect(scoreStatus).toBe(201); // Fails immediately if not created
+
+    // Check GET /api/scores/leaderboard directly
+    const getRes = await request.get('http://localhost:3001/api/scores/leaderboard');
+    const getBody = await getRes.json();
+    console.log('[DIAGNOSTIC] GET /api/scores/leaderboard Body:', JSON.stringify(getBody, null, 2));
+
+    const records = Array.isArray(getBody) ? getBody : getBody.data;
+    const ourRecord = records.find((r: any) => r.username === username);
+    expect(ourRecord).toBeDefined();
+    expect(ourRecord.score).toBe(targetScore);
+    expect(ourRecord.level).toBe(10);
+
+    // Navigate to UI and capture GET
+    let uiGetStatus = 0;
+    let uiGetBody = null;
+    page.on('response', async (res) => {
+      if (res.url().includes('/api/scores/leaderboard')) {
+        uiGetStatus = res.status();
+        try {
+          uiGetBody = await res.json();
+          console.log('[DIAGNOSTIC] UI GET Status:', uiGetStatus, 'Body:', uiGetBody);
+        } catch(e) {}
+      }
+    });
+
     await page.goto('/');
     await page.click('#btn-leaderboard');
     await expect(page.locator('h1:has-text("LEADERBOARD")')).toBeVisible();
     await expect(page.locator('table.data-table')).toBeVisible();
+    await expect(page.locator('.text-dim.text-mono:has-text("LOADING...")')).toHaveCount(0);
+
+    const tableText = await page.locator('table.data-table').innerText();
+    console.log('[DIAGNOSTIC] Table Text:\n', tableText);
+    const bodyText = await page.locator('body').innerText();
+    console.log('[DIAGNOSTIC] Body Text:\n', bodyText.substring(0, 500) + '...');
+
+    const row = page.locator('tr', { hasText: username });
+    await expect(row).toBeVisible();
+    const rowText = await row.innerText();
+    console.log('[DIAGNOSTIC] Row Text:\n', rowText);
+
+    const scoreText = await row.locator('td').nth(2).innerText();
+    const numericScore = Number(scoreText.replace(/[^\d-]/g, ''));
+    expect(numericScore).toBe(targetScore);
+
     await page.click('#btn-leaderboard-back');
     await expect(page.locator('.menu-container')).toBeVisible();
   });

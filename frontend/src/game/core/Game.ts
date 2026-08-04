@@ -211,7 +211,7 @@ export class Game {
     this.input.setLockout(true);
     this.replaySystem.loadRecording(frames);
     this.replaySystem.startPlayback();
-    
+
     // Apply upgrades recorded
     upgrades.forEach(u => this.applyUpgrade(u));
   }
@@ -689,6 +689,28 @@ export class Game {
       ctx.beginPath();
       ctx.arc(ex, ey, enemy instanceof BossEnemy ? 3 : 1.5, 0, Math.PI * 2);
       ctx.fill();
+    }
+  }
+
+  public __testSpawnEnemies(count: number): void {
+    if (import.meta.env.VITE_ENABLE_TEST_HOOKS !== 'true') return;
+    this.enemies = []; // Limpiar escenario anterior
+    let spawned = 0;
+
+    // Buscar posiciones válidas y deterministas en el suelo
+    for (let y = 1; y < this.tileMap.height - 1 && spawned < count; y++) {
+      for (let x = 1; x < this.tileMap.width - 1 && spawned < count; x++) {
+        if (this.tileMap.getTile(x, y) === TileType.FLOOR) {
+          const wx = x * TileMap.TILE_SIZE + TileMap.TILE_SIZE / 2;
+          const wy = y * TileMap.TILE_SIZE + TileMap.TILE_SIZE / 2;
+
+          // No colocar exactamente encima del jugador
+          if (Math.abs(wx - this.player.x) > 100 || Math.abs(wy - this.player.y) > 100) {
+            this.enemies.push(new MeleeEnemy(wx, wy));
+            spawned++;
+          }
+        }
+      }
     }
   }
 

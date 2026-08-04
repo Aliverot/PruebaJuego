@@ -1,4 +1,4 @@
-import { describe, it, expect, afterAll } from 'vitest';
+import { describe, it, expect, afterAll, afterEach } from 'vitest';
 import { spawn, ChildProcess } from 'child_process';
 import path from 'path';
 import fs from 'fs';
@@ -21,14 +21,26 @@ async function waitForServer(url: string, timeoutMs = 15000): Promise<void> {
 async function stopProcess(proc: ChildProcess): Promise<void> {
   if (!proc || proc.killed || proc.exitCode !== null) return;
 
-  return new Promise((resolve) => {
-    proc.once('exit', () => resolve());
+  return new Promise((resolve, reject) => {
+    let timeoutId: NodeJS.Timeout;
+
+    const onExit = () => {
+      clearTimeout(timeoutId);
+      proc.removeListener('exit', onExit);
+      proc.removeListener('close', onExit);
+      resolve();
+    };
+
+    proc.once('exit', onExit);
+    proc.once('close', onExit);
+
+    timeoutId = setTimeout(() => {
+      proc.removeListener('exit', onExit);
+      proc.removeListener('close', onExit);
+      reject(new Error(`Process ${proc.pid} did not exit within timeout`));
+    }, 5000);
+
     proc.kill('SIGTERM');
-    setTimeout(() => {
-      if (proc.exitCode === null) {
-        proc.kill('SIGKILL');
-      }
-    }, 2000);
   });
 }
 
@@ -38,9 +50,12 @@ describe('Phase 5 - Real Process & Disk Persistence Audit', () => {
   let proc1: ChildProcess | null = null;
   let proc2: ChildProcess | null = null;
 
+  afterEach(async () => {
+    if (proc1) { await stopProcess(proc1); proc1 = null; }
+    if (proc2) { await stopProcess(proc2); proc2 = null; }
+  });
+
   afterAll(async () => {
-    if (proc1) await stopProcess(proc1);
-    if (proc2) await stopProcess(proc2);
     if (tempDir && fs.existsSync(tempDir)) {
       fs.rmSync(tempDir, { recursive: true, force: true });
     }
@@ -55,9 +70,10 @@ describe('Phase 5 - Real Process & Disk Persistence Audit', () => {
     const port1 = 3100 + Math.floor(Math.random() * 800);
     const backendCwd = path.join(__dirname, '..');
     const entryScript = path.join(backendCwd, 'src/index.ts');
+    const tsxPath = path.resolve(backendCwd, '../node_modules/tsx/dist/cli.mjs');
 
-    // 2. Iniciar Proceso 1 del backend
-    proc1 = spawn('npx', ['tsx', entryScript], {
+    // 2. Iniciar Proceso 1 del backend usando ejecución directa
+    proc1 = spawn(process.execPath, [tsxPath, entryScript], {
       cwd: backendCwd,
       env: {
         ...process.env,
@@ -65,8 +81,7 @@ describe('Phase 5 - Real Process & Disk Persistence Audit', () => {
         SECTOR_OMEGA_DB_PATH: tempDbPath,
         SECTOR_OMEGA_PROCESS_TEST: 'true',
         NODE_ENV: 'test',
-      },
-      shell: true,
+      }
     });
 
     // 3. Esperar confirmación HTTP de que el servidor 1 está listo
@@ -128,7 +143,7 @@ describe('Phase 5 - Real Process & Disk Persistence Audit', () => {
     const port2 = port1 + 1;
     const baseUrl2 = `http://localhost:${port2}/api`;
 
-    proc2 = spawn('npx', ['tsx', entryScript], {
+    proc2 = spawn(process.execPath, [tsxPath, entryScript], {
       cwd: backendCwd,
       env: {
         ...process.env,
@@ -136,8 +151,7 @@ describe('Phase 5 - Real Process & Disk Persistence Audit', () => {
         SECTOR_OMEGA_DB_PATH: tempDbPath,
         SECTOR_OMEGA_PROCESS_TEST: 'true',
         NODE_ENV: 'test',
-      },
-      shell: true,
+      }
     });
 
     // Esperar servidor 2 HTTP listo

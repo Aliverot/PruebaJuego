@@ -2,12 +2,27 @@ import { Router, Request, Response } from 'express';
 import { body, validationResult } from 'express-validator';
 import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
+import rateLimit from 'express-rate-limit';
 import { queryOne, runSql, saveDb } from '../db/database';
 import { JWT_SECRET } from '../middleware/auth';
 
 const router = Router();
 
+const authLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: process.env.RATE_LIMIT_MAX ? parseInt(process.env.RATE_LIMIT_MAX, 10) : (process.env.NODE_ENV === 'development' ? 1000 : 5),
+  validate: { xForwardedForHeader: false, trustProxy: false, default: false },
+  message: { error: 'Too many attempts, please try again later.' },
+  keyGenerator: (req) => {
+    if (process.env.NODE_ENV === 'test' || process.env.NODE_ENV === 'e2e') {
+      return (req.headers['x-test-id'] as string) || Math.random().toString();
+    }
+    return req.ip || 'unknown';
+  }
+});
+
 router.post('/register', 
+  authLimiter,
   body('username').isString().isLength({ min: 3, max: 20 }).isAlphanumeric(),
   body('password').isString().isLength({ min: 6 }),
   (req: Request, res: Response) => {
@@ -38,6 +53,7 @@ router.post('/register',
 );
 
 router.post('/login',
+  authLimiter,
   body('username').isString().notEmpty(),
   body('password').isString().notEmpty(),
   (req: Request, res: Response) => {

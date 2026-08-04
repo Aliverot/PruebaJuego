@@ -5,3 +5,13 @@ data/
 .DS_Store
 test-results/
 playwright-report/
+.env
+.env.local
+.env.*.local
+*.db
+*.sqlite
+*.sqlite3
+tsconfig.tsbuildinfo
+test_*.txt
+sector-omega-test-*
+!.env.example

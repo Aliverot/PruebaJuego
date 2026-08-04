@@ -116,21 +116,21 @@ export class Input {
     return Math.atan2(worldMouse.y - playerY, worldMouse.x - playerX);
   }
 
-  public isShooting(): boolean {
+  public isShooting(consume = true): boolean {
     const s = this.mouseDown || this.shootLatch;
-    this.shootLatch = false;
+    if (consume) this.shootLatch = false;
     return !!s;
   }
 
-  public isReloading(): boolean {
+  public isReloading(consume = true): boolean {
     const r = this.keys['KeyR'] || this.reloadLatch;
-    this.reloadLatch = false;
+    if (consume) this.reloadLatch = false;
     return !!r;
   }
 
-  public isPausing(): boolean {
+  public isPausing(consume = true): boolean {
     const p = this.keys['Escape'];
-    this.keys['Escape'] = false;
+    if (consume) this.keys['Escape'] = false;
     return !!p;
   }
 
@@ -142,8 +142,8 @@ export class Input {
       mouseY: this.mouseY,
       mouseDown: this.mouseDown,
       movement: move,
-      isShooting: this.isShooting(),
-      isReloading: this.isReloading(),
+      isShooting: this.isShooting(false),
+      isReloading: this.isReloading(false),
     };
   }
 
